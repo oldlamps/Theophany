@@ -73,8 +73,8 @@ Dialog {
                 storeBridge.refresh_gog_library()
             } else {
                 loading = false
-                if (message.indexOf("lgogdownloader binary not found") !== -1) {
-                    errorDialog.text = "Login Failed: " + message + ". Please ensure lgogdownloader is installed."
+                if (message.indexOf("gogdl binary not found") !== -1) {
+                    errorDialog.text = "Login Failed: " + message + ". Please ensure gogdl is installed in your Theophany tools folder."
                     root.redirectAfterError = true
                 } else {
                     errorDialog.text = "Login Failed: " + message
@@ -123,7 +123,7 @@ Dialog {
 
     Timer {
         interval: 500
-        running: true
+        running: root.visible
         repeat: true
         onTriggered: storeBridge.poll()
     }
@@ -223,13 +223,13 @@ Dialog {
                 Layout.alignment: Qt.AlignCenter
 
                 Text {
-                    text: "You are not logged into GOG via lgogdownloader."
+                    text: "You are not logged into GOG via gogdl."
                     color: Theme.secondaryText
                     Layout.alignment: Qt.AlignCenter
                 }
 
                 Text {
-                    text: "lgogdownloader must be installed on your system."
+                    text: "gogdl must be installed in your Theophany tools folder."
                     color: Theme.secondaryText
                     font.pixelSize: 12
                     Layout.alignment: Qt.AlignCenter

@@ -35,6 +35,15 @@ Rectangle {
     // Notification State
     property string notificationText: ""
     property bool showNotification: false
+    property string cloudSaveSyncText: ""
+    property bool cloudSaveSyncError: false
+
+    Timer {
+        id: cloudSaveStatusClearTimer
+        interval: 6000
+        repeat: false
+        onTriggered: root.cloudSaveSyncText = ""
+    }
     
     // Watch for setting changes to auto-switch if currently viewing a game with video
     Connections {
@@ -72,21 +81,23 @@ Rectangle {
                         loadCurrentVideo()
                     } else {
                         root.showVideoOverlay = false
-                        player.stop() // Ensure stopped
+                        stopVideo()
                     }
                 } else {
                     root.showVideoOverlay = false
+                    stopVideo()
                 }
             } catch (e) {
 
                 root.videoList = []
                 root.showVideoOverlay = false
+                stopVideo()
             }
         }
         onVideoUnavailable: () => {
              if (root.videoList.length === 0) {
                  root.showVideoOverlay = false
-                 player.stop()
+                 stopVideo()
              }
         }
         onStreamUrlReady: (url, original_url) => {
@@ -133,11 +144,17 @@ Rectangle {
         root.updateAudioDevice()
     }
 
+    function stopVideo() {
+        player.stop()
+        player.source = ""
+        audioPlayer.stop()
+        audioPlayer.source = ""
+    }
+
     function loadCurrentVideo() {
         if (root.videoList.length > 0 && root.currentVideoIndex < root.videoList.length) {
             var v = root.videoList[root.currentVideoIndex]
-            player.stop()
-            player.source = ""
+            stopVideo()
             root.currentVideoTitle = v.title
             
             if (v.is_resource) {
@@ -159,7 +176,7 @@ Rectangle {
                 loadCurrentVideo() // This will play it
             }
         } else {
-            player.pause()
+            stopVideo()
         }
     }
 
@@ -236,6 +253,20 @@ Rectangle {
         function onRunningGamesChanged() {
             root.isGameRunning = root.gameModel.isGameRunning(root.gameId)
         }
+        function onCloudSaveSyncStarted(romId, message) {
+            if (String(root.gameId) === String(romId)) {
+                cloudSaveStatusClearTimer.stop()
+                root.cloudSaveSyncError = false
+                root.cloudSaveSyncText = message
+            }
+        }
+        function onCloudSaveSyncFinished(romId, success, message) {
+            if (String(root.gameId) === String(romId)) {
+                root.cloudSaveSyncError = !success
+                root.cloudSaveSyncText = message
+                cloudSaveStatusClearTimer.restart()
+            }
+        }
 
         function onGameDataChanged(romId) {
 
@@ -260,6 +291,11 @@ Rectangle {
     
     onGameIdChanged: {
         raOverlay.visible = false
+        root.showVideoOverlay = false
+        stopVideo()
+        cloudSaveStatusClearTimer.stop()
+        root.cloudSaveSyncText = ""
+        root.cloudSaveSyncError = false
         root.videoList = []
         root.gameReviews = []
         root.currentVideoIndex = 0
@@ -523,7 +559,7 @@ Rectangle {
         root.currentVideoIndex = 0
         root.currentImageIndex = 0
         root.showVideoOverlay = false
-        player.stop()
+        stopVideo()
     }
 
     onGamePlatformIdChanged: refreshProfiles()
@@ -1847,6 +1883,15 @@ Rectangle {
                     text: root.gameIsFavorite ? "Remove from Favorites" : "Add to Favorites"
                 }
             }
+        }
+
+        Text {
+            visible: root.cloudSaveSyncText !== ""
+            text: "☁ " + root.cloudSaveSyncText
+            color: root.cloudSaveSyncError ? "#e74c3c" : Theme.accent
+            font.pixelSize: 11
+            elide: Text.ElideRight
+            Layout.fillWidth: true
         }
             } // end metadataInner
         } // end metadata wrapper

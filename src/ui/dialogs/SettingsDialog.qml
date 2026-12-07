@@ -32,7 +32,7 @@ Dialog {
         }
     }
 
-    signal settingsApplied(int viewMode, bool showFilter, string defRegion, string themeName, string raUser, string raToken, bool raEnabled, bool showTray, bool closeToTray, bool aiEnabled, string ollamaUrl, string ollamaModel, bool detailsPreferVideo, bool ignoreTheInSort, string aiDescriptionPrompt, bool defaultIgnoreOnDelete, string activeMeta, string activeImage, string geminiKey, string openaiKey, string llmProvider, bool saveHeroicLocally, bool autoRescan, bool confirmQuit, real gridScale, bool gridTitleOverlay, bool useCustomYtdlp, string customYtdlpPath, string defaultProtonRunner, string defaultProtonPrefix, string defaultProtonWrapper, bool defaultProtonUseGamescope, bool defaultProtonUseMangohud, bool defaultProtonUseWayland, string defaultProtonGamescopeArgs, string defaultProtonGamescopeW, string defaultProtonGamescopeH, string defaultProtonGamescopeOutW, string defaultProtonGamescopeOutH, string defaultProtonGamescopeRefresh, int defaultProtonGamescopeScaling, int defaultProtonGamescopeUpscaler, bool defaultProtonGamescopeFullscreen, bool hidePlatformsSidebar, bool checkUpdates, bool useCustomLegendary, string customLegendaryPath, string defaultInstallLocation, bool useCustomNile, string customNilePath)
+    signal settingsApplied(int viewMode, bool showFilter, string defRegion, string themeName, string raUser, string raToken, bool raEnabled, bool showTray, bool closeToTray, bool aiEnabled, string ollamaUrl, string ollamaModel, bool detailsPreferVideo, bool ignoreTheInSort, string aiDescriptionPrompt, bool defaultIgnoreOnDelete, string activeMeta, string activeImage, string geminiKey, string openaiKey, string llmProvider, bool saveHeroicLocally, bool autoRescan, bool confirmQuit, real gridScale, bool gridTitleOverlay, bool useCustomYtdlp, string customYtdlpPath, string defaultProtonRunner, string defaultProtonPrefix, string defaultProtonWrapper, bool defaultProtonUseGamescope, bool defaultProtonUseMangohud, bool defaultProtonUseWayland, string defaultProtonGamescopeArgs, string defaultProtonGamescopeW, string defaultProtonGamescopeH, string defaultProtonGamescopeOutW, string defaultProtonGamescopeOutH, string defaultProtonGamescopeRefresh, int defaultProtonGamescopeScaling, int defaultProtonGamescopeUpscaler, bool defaultProtonGamescopeFullscreen, bool hidePlatformsSidebar, bool checkUpdates, bool useCustomLegendary, string customLegendaryPath, string defaultInstallLocation, bool useCustomNile, string customNilePath, bool useComet)
 
     property int currentViewMode: 0
     property bool currentShowFilterBar: false
@@ -86,12 +86,17 @@ Dialog {
     property string currentCustomLegendaryPath: ""
     property bool currentUseCustomNile: false
     property string currentCustomNilePath: ""
+    property bool currentUseComet: false
     property string currentDefaultInstallLocation: ""
 
     property string ytdlpStatus: ""
     property bool ytdlpFound: false
     property string legendaryStatus: ""
     property bool legendaryFound: false
+    property string gogdlStatus: ""
+    property bool gogdlFound: false
+    property string cometStatus: ""
+    property bool cometFound: false
     property string eosOverlayInfo: ""
     property string eosOverlayStatus: ""
 
@@ -121,6 +126,18 @@ Dialog {
         } else {
             legendaryStatus = "Not Found"
         }
+    }
+
+    function checkGogdl() {
+        var result = JSON.parse(appInfo.checkGogdl())
+        gogdlFound = result.found
+        gogdlStatus = gogdlFound ? ("Detected (Version: " + result.version + ")") : "Not Found"
+    }
+
+    function checkComet() {
+        var result = JSON.parse(appInfo.checkComet())
+        cometFound = result.found
+        cometStatus = cometFound ? ("Detected (Version: " + result.version + ")") : "Not Found"
     }
 
     property var platformModel: null
@@ -177,6 +194,18 @@ Dialog {
                 appInfoPollTimer.stop()
                 root.checkYtdlp()
             }
+        }
+        onGogdlDownloadStatus: (success, message) => {
+            appInfoPollTimer.stop()
+            root.gogdlStatus = message
+            root.gogdlFound = success
+            if (success) checkGogdl()
+        }
+        onCometDownloadStatus: (success, message) => {
+            appInfoPollTimer.stop()
+            root.cometStatus = message
+            root.cometFound = success
+            if (success) checkComet()
         }
         onEosOverlayStatus: (success, message) => {
             root.eosOverlayStatus = message
@@ -508,7 +537,10 @@ Dialog {
         legendaryPathField.text = currentCustomLegendaryPath
         customNileSwitch.checked = currentUseCustomNile
         nilePathField.text = currentCustomNilePath
+        useCometSwitch.checked = currentUseComet
         checkLegendary()
+        checkGogdl()
+        checkComet()
         checkEosOverlay()
 
         // Proton Defaults
@@ -1349,6 +1381,60 @@ Dialog {
 
                                       Item { Layout.preferredHeight: 15 }
 
+                                      Label { text: "GOG Downloader (gogdl)"; color: Theme.secondaryText; font.bold: true; font.pixelSize: 13 }
+                                      RowLayout {
+                                          spacing: 10
+                                          Layout.leftMargin: 20
+                                          Label {
+                                              text: "Status: " + root.gogdlStatus
+                                              color: root.gogdlFound ? Theme.accent : "#ff5555"
+                                              font.bold: true
+                                              font.pixelSize: 12
+                                              Layout.fillWidth: true
+                                          }
+                                          TheophanyButton {
+                                              text: "Download Latest"
+                                              Layout.preferredHeight: 32
+                                              onClicked: {
+                                                  root.gogdlStatus = "Downloading..."
+                                                  appInfoPollTimer.start()
+                                                  appInfo.downloadGogdl()
+                                              }
+                                          }
+                                      }
+
+                                      Item { Layout.preferredHeight: 10 }
+
+                                      Label { text: "Comet (GOG Galaxy Service)"; color: Theme.secondaryText; font.bold: true; font.pixelSize: 13 }
+                                      RowLayout {
+                                          spacing: 15
+                                          Layout.leftMargin: 20
+                                          TheophanySwitch { id: useCometSwitch; checked: root.currentUseComet }
+                                          Label { text: "Use Comet (enables GalaxyCommunication for GOG achievements & stats)"; color: Theme.text }
+                                      }
+                                      RowLayout {
+                                          spacing: 10
+                                          Layout.leftMargin: 20
+                                          Label {
+                                              text: "Status: " + root.cometStatus
+                                              color: root.cometFound ? Theme.accent : "#ff5555"
+                                              font.bold: true
+                                              font.pixelSize: 12
+                                              Layout.fillWidth: true
+                                          }
+                                          TheophanyButton {
+                                              text: "Download Latest"
+                                              Layout.preferredHeight: 32
+                                              onClicked: {
+                                                  root.cometStatus = "Downloading..."
+                                                  appInfoPollTimer.start()
+                                                  appInfo.downloadComet()
+                                              }
+                                          }
+                                      }
+
+                                      Item { Layout.preferredHeight: 15 }
+
                                       Label { text: "EOS Overlay (Experimental)"; color: Theme.secondaryText; font.bold: true; font.pixelSize: 13 }
                                       Label {
                                           text: "Epic Online Services overlay provides friends lists, achievements, and cross-play features."
@@ -1779,7 +1865,8 @@ Dialog {
                                     legendaryPathField.text,
                                     defaultInstallLocationField.text,
                                     customNileSwitch.checked,
-                                    nilePathField.text
+                                    nilePathField.text,
+                                    useCometSwitch.checked
                                 )
                                 root.accept()
                             }

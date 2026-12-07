@@ -6,6 +6,8 @@ use std::cell::RefCell;
 enum AsyncResponse {
     LegendaryDownloadStatus(bool, String),
     YtdlpDownloadStatus(bool, String),
+    GogdlDownloadStatus(bool, String),
+    CometDownloadStatus(bool, String),
     EosOverlayStatus(bool, String),
     EosOverlayInfo(String),
 }
@@ -21,6 +23,10 @@ pub struct AppInfo {
     checkYtdlp: qt_method!(fn(&self, custom_path: String) -> String),
     checkLegendary: qt_method!(fn(&self, custom_path: String) -> String),
     downloadLegendary: qt_method!(fn(&self)),
+    checkGogdl: qt_method!(fn(&self) -> String),
+    downloadGogdl: qt_method!(fn(&self)),
+    checkComet: qt_method!(fn(&self) -> String),
+    downloadComet: qt_method!(fn(&self)),
     checkAsyncResponses: qt_method!(fn(&mut self)),
     getVersion: qt_method!(fn(&self) -> QString),
     checkForUpdates: qt_method!(fn(&self)),
@@ -33,6 +39,8 @@ pub struct AppInfo {
     updateAvailable: qt_signal!(version: String, notes: String, url: String),
     legendaryDownloadStatus: qt_signal!(success: bool, message: String),
     ytdlpDownloadStatus: qt_signal!(success: bool, message: String),
+    gogdlDownloadStatus: qt_signal!(success: bool, message: String),
+    cometDownloadStatus: qt_signal!(success: bool, message: String),
     eosOverlayStatus: qt_signal!(success: bool, message: String),
     eosOverlayInfoReceived: qt_signal!(info: String),
 
@@ -102,6 +110,140 @@ impl AppInfo {
                 serde_json::json!({ "found": false }).to_string()
             }
         }
+    }
+
+    fn checkGogdl(&self) -> String {
+        Self::check_tool_version("gogdl", crate::core::gog::GogDownloader::find_binary())
+    }
+
+    fn checkComet(&self) -> String {
+        Self::check_tool_version("comet", crate::core::comet::CometWrapper::find_binary())
+    }
+
+    fn check_tool_version(name: &str, resolved: Option<std::path::PathBuf>) -> String {
+        let Some(binary) = resolved else {
+            return serde_json::json!({ "found": false }).to_string();
+        };
+        match std::process::Command::new(&binary).arg("--version").output() {
+            Ok(output) if output.status.success() => {
+                let version = String::from_utf8_lossy(&output.stdout).trim().to_string();
+                serde_json::json!({
+                    "found": true,
+                    "path": binary.to_string_lossy(),
+                    "version": if version.is_empty() { name.to_string() } else { version }
+                }).to_string()
+            }
+            _ => serde_json::json!({ "found": false }).to_string(),
+        }
+    }
+
+    fn downloadGogdl(&self) {
+        self.ensure_channels();
+        let Some(tx) = self.tx.borrow().as_ref().cloned() else { return };
+        std::thread::spawn(move || {
+            let res = Self::download_github_release_binary(
+                "Heroic-Games-Launcher/heroic-gogdl",
+                "gogdl",
+                |name| {
+                    let lower = name.to_lowercase();
+                    lower.contains("gogdl")
+                        && lower.contains("linux")
+                        && (lower.contains("x86_64") || lower.contains("x64") || !lower.contains("arm"))
+                        && !lower.ends_with(".sha256")
+                },
+            );
+            match res {
+                Ok(msg) => { let _ = tx.send(AsyncResponse::GogdlDownloadStatus(true, msg)); }
+                Err(e) => { let _ = tx.send(AsyncResponse::GogdlDownloadStatus(false, e)); }
+            }
+        });
+    }
+
+    fn downloadComet(&self) {
+        self.ensure_channels();
+        let Some(tx) = self.tx.borrow().as_ref().cloned() else { return };
+        std::thread::spawn(move || {
+            let res = Self::download_github_release_binary(
+                "imLinguin/comet",
+                "comet",
+                |name| {
+                    let lower = name.to_lowercase();
+                    lower.contains("x86_64")
+                        && lower.contains("linux")
+                        && !lower.ends_with(".sha256")
+                        && !lower.ends_with(".sig")
+                },
+            );
+            match res {
+                Ok(msg) => { let _ = tx.send(AsyncResponse::CometDownloadStatus(true, msg)); }
+                Err(e) => { let _ = tx.send(AsyncResponse::CometDownloadStatus(false, e)); }
+            }
+        });
+    }
+
+    fn download_github_release_binary(
+        repo: &str,
+        dest_name: &str,
+        asset_match: fn(&str) -> bool,
+    ) -> Result<String, String> {
+        let client = reqwest::blocking::Client::builder()
+            .user_agent("Theophany")
+            .build()
+            .map_err(|e| format!("HTTP client error: {}", e))?;
+
+        let api_url = format!("https://api.github.com/repos/{}/releases/latest", repo);
+        let release_json: serde_json::Value = client
+            .get(&api_url)
+            .send()
+            .map_err(|e| format!("Failed to query GitHub release: {}", e))?
+            .error_for_status()
+            .map_err(|e| format!("GitHub API error: {}", e))?
+            .json()
+            .map_err(|e| format!("Invalid GitHub JSON: {}", e))?;
+
+        let assets = release_json
+            .get("assets")
+            .and_then(|a| a.as_array())
+            .ok_or_else(|| "No release assets found".to_string())?;
+
+        let asset = assets
+            .iter()
+            .find(|a| a.get("name").and_then(|n| n.as_str()).is_some_and(asset_match))
+            .ok_or_else(|| format!("No matching Linux x86_64 asset found in {}", repo))?;
+
+        let dl_url = asset
+            .get("browser_download_url")
+            .and_then(|u| u.as_str())
+            .ok_or_else(|| "Asset missing download URL".to_string())?;
+
+        let tools_dir = crate::core::paths::get_tools_dir();
+        std::fs::create_dir_all(&tools_dir)
+            .map_err(|e| format!("Failed to create tools directory: {}", e))?;
+        let dest_path = tools_dir.join(dest_name);
+
+        let mut resp = client
+            .get(dl_url)
+            .send()
+            .map_err(|e| format!("Download request failed: {}", e))?
+            .error_for_status()
+            .map_err(|e| format!("Server returned error: {}", e))?;
+
+        let mut file = std::fs::File::create(&dest_path)
+            .map_err(|e| format!("Failed to create file: {}", e))?;
+        std::io::copy(&mut resp, &mut file)
+            .map_err(|e| format!("Download failed: {}", e))?;
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            if let Ok(metadata) = std::fs::metadata(&dest_path) {
+                let mut perms = metadata.permissions();
+                perms.set_mode(perms.mode() | 0o111);
+                let _ = std::fs::set_permissions(&dest_path, perms);
+            }
+        }
+
+        Ok("Download complete".to_string())
     }
 
     fn downloadLegendary(&self) {
@@ -281,6 +423,12 @@ impl AppInfo {
                 }
                 AsyncResponse::YtdlpDownloadStatus(success, message) => {
                     self.ytdlpDownloadStatus(success, message);
+                }
+                AsyncResponse::GogdlDownloadStatus(success, message) => {
+                    self.gogdlDownloadStatus(success, message);
+                }
+                AsyncResponse::CometDownloadStatus(success, message) => {
+                    self.cometDownloadStatus(success, message);
                 }
                 AsyncResponse::EosOverlayStatus(success, message) => {
                     self.eosOverlayStatus(success, message);

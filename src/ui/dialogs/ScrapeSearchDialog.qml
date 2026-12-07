@@ -551,7 +551,7 @@ Dialog {
     
     // Timer to poll for Rust async responses
     Timer {
-         interval: 100; repeat: true; running: true
+         interval: 100; repeat: true; running: visible
          onTriggered: gameModel.checkAsyncResponses()
     }
 

@@ -28,6 +28,26 @@ Dialog {
     property bool isInstalling: false
     property bool loading: false
     property string installSizeStr: ""
+    property double windowsSizeBytes: 0
+    property double linuxSizeBytes: 0
+
+    function formatBytes(bytes) {
+        if (isNaN(bytes) || bytes <= 0) return "Unknown";
+        var mb = bytes / (1024 * 1024);
+        if (mb >= 1024) {
+            return (mb / 1024).toFixed(2) + " GB";
+        }
+        return mb.toFixed(2) + " MB";
+    }
+
+    function updateDisplayedSize() {
+        var isLinux = (platformCombo.currentIndex === 1);
+        var bytes = isLinux ? linuxSizeBytes : windowsSizeBytes;
+        if (bytes <= 0) {
+            bytes = isLinux ? windowsSizeBytes : linuxSizeBytes;
+        }
+        installSizeStr = formatBytes(bytes);
+    }
 
     function getDefaultSubfolder() {
         var raw = (root.gameTitle && root.gameTitle.length > 0) ? root.gameTitle : root.slug;
@@ -77,8 +97,10 @@ Dialog {
         isInstalling = false
         loading = true
         installSizeStr = ""
+        windowsSizeBytes = 0
+        linuxSizeBytes = 0
         var safeTitle = getDefaultSubfolder()
-        installPathInput.text = combineBaseAndSubfolder(defaultInstallDir, safeTitle)
+        installPathInput.text = defaultInstallDir
         prefixInput.text = defaultPrefixDir.replace(/\/default$/, "/") + (safeTitle || root.slug)
         platformCombo.currentIndex = 0
         noDepsCheck.checked = false
@@ -122,23 +144,40 @@ Dialog {
         
         function onGogAppInfoReceived(text) {
             loading = false;
-            // Extract raw byte size e.g. "size: 984612864"
-            var sizeMatch = text.match(/size:\s*(\d+)/i);
-            if (sizeMatch && sizeMatch.length >= 2) {
-                var bytes = parseInt(sizeMatch[1]);
-                if (!isNaN(bytes)) {
-                    var mb = bytes / (1024 * 1024);
-                    if (mb >= 1024) {
-                        installSizeStr = (mb / 1024).toFixed(2) + " GB";
-                    } else {
-                        installSizeStr = mb.toFixed(2) + " MB";
-                    }
-                } else {
+            windowsSizeBytes = 0;
+            linuxSizeBytes = 0;
+            try {
+                var info = JSON.parse(text);
+                if (info.error) {
                     installSizeStr = "Unknown";
+                    return;
                 }
-            } else {
-                installSizeStr = "Unknown";
+                if (info.windows_size !== undefined || info.linux_size !== undefined) {
+                    windowsSizeBytes = Number(info.windows_size) || 0;
+                    linuxSizeBytes = Number(info.linux_size) || 0;
+                    updateDisplayedSize();
+                    return;
+                }
+                if (info.size !== undefined) {
+                    var sz = Number(info.size) || 0;
+                    windowsSizeBytes = sz;
+                    linuxSizeBytes = sz;
+                    updateDisplayedSize();
+                    return;
+                }
+            } catch (e) {}
+
+            // Fallback: sum all "size: <bytes>" matches in plain text
+            var totalBytes = 0;
+            var re = /size:\s*(\d+)/gi;
+            var m;
+            while ((m = re.exec(text)) !== null) {
+                var val = parseInt(m[1], 10);
+                if (!isNaN(val)) totalBytes += val;
             }
+            windowsSizeBytes = totalBytes;
+            linuxSizeBytes = totalBytes;
+            updateDisplayedSize();
         }
     }
 
@@ -189,8 +228,8 @@ Dialog {
 
     FolderDialog {
         id: installPathDialog
-        title: "Select Installation Folder"
-        onAccepted: installPathInput.text = combineBaseAndSubfolder(installPathDialog.selectedFolder, getGameSubfolder())
+        title: "Select Base Installation Folder"
+        onAccepted: installPathInput.text = installPathDialog.selectedFolder.toString().replace(/^file:\/\//, "")
     }
 
     FolderDialog {
@@ -342,7 +381,7 @@ Dialog {
                     }
                     TheophanyTextField {
                         id: installPathInput
-                        placeholderText: "~/Games/<slug>"
+                        placeholderText: "~/Games (gogdl creates game subfolder inside)"
                         Layout.fillWidth: true
                     }
                     TheophanyButton {
@@ -366,6 +405,7 @@ Dialog {
                         model: osPlatformModel
                         textRole: "name"
                         valueRole: "value"
+                        onCurrentIndexChanged: if (!root.loading) root.updateDisplayedSize()
                     }
 
                     // Runner (only relevant for Windows builds)
@@ -412,7 +452,7 @@ Dialog {
 
                 TheophanyCheckBox {
                     id: noDepsCheck
-                    text: "Skip dependencies (--galaxy-no-dependencies)"
+                    text: "Skip DLCs (--skip-dlcs)"
                     checked: false
                 }
             }

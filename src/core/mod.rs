@@ -19,6 +19,7 @@ pub mod importer;
 pub mod runtime;
 pub mod exodos;
 pub mod gog;
+pub mod comet;
 pub mod nile;
 pub mod shortcut;
 pub mod ipc;

@@ -127,7 +127,7 @@ Dialog {
 
     Timer {
         interval: 500
-        running: true
+        running: root.visible
         repeat: true
         onTriggered: storeBridge.poll()
     }

@@ -539,6 +539,7 @@ Popup {
                                         radius: 3.5
                                         color: Theme.accent
                                         SequentialAnimation on opacity {
+                                            running: root.visible && root.assetDownloadStatus !== ""
                                             loops: Animation.Infinite
                                             NumberAnimation { from: 1.0; to: 0.2; duration: 600 }
                                             NumberAnimation { from: 0.2; to: 1.0; duration: 600 }
@@ -761,6 +762,7 @@ Popup {
                                     border.color: Theme.accent
                                     border.width: 2
                                     SequentialAnimation on rotation {
+                                        running: root.visible && root.isDbLoading
                                         loops: Animation.Infinite
                                         NumberAnimation { from: 0; to: 360; duration: 900 }
                                     }

@@ -1275,13 +1275,13 @@ Dialog {
 
                                     Rectangle { Layout.fillWidth: true; height: 1; color: Theme.border; visible: root.gameId.toString().indexOf("legendary-") === 0 || root.platformId === "epic" }
 
-                                    // SECTION: GOG CLOUD SAVES (via lgogdownloader)
+                                    // SECTION: GOG CLOUD SAVES (via gogdl)
                                     ColumnLayout {
                                         Layout.fillWidth: true
                                         spacing: 15
                                         visible: root.gameId.toString().indexOf("gog-") === 0 || root.platformId === "gog"
 
-                                        Text { text: "GOG CLOUD SAVES (via lgogdownloader)"; color: Theme.accent; font.pixelSize: 11; font.bold: true }
+                                        Text { text: "GOG CLOUD SAVES (via gogdl)"; color: Theme.accent; font.pixelSize: 11; font.bold: true }
 
                                         TheophanyCheckBox {
                                             id: gogCloudSavesCheck

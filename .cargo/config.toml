@@ -1,3 +1,4 @@
 [env]
 QT_VERSION = "6"
 QMAKE = "qmake6"
+PKG_CONFIG_PATH = "/usr/lib/openssl-3/pkgconfig"

@@ -19,7 +19,7 @@ Item {
         BusyIndicator {
             id: indicator
             anchors.horizontalCenter: parent.horizontalCenter
-            running: root.running
+            running: root.running && root.visible
             implicitWidth: root.size
             implicitHeight: root.size
             
@@ -48,7 +48,7 @@ Item {
                 
                 RotationAnimator {
                     target: contentItem
-                    from: 0; to: 360; duration: 1000; loops: Animation.Infinite; running: root.running
+                    from: 0; to: 360; duration: 1000; loops: Animation.Infinite; running: root.running && root.visible
                 }
             }
         }

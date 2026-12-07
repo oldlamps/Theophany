@@ -1544,7 +1544,7 @@ impl StoreBridge {
     }
 
     fn refresh_gog_library(&self) {
-        log::debug!("[StoreBridge] Refreshing GOG library via lgogdownloader --list");
+        log::debug!("[StoreBridge] Refreshing GOG library via GOG API / gogdl");
         self.ensure_channels();
         let tx = self.tx.borrow().as_ref().unwrap().clone();
         std::thread::spawn(move || {
@@ -1662,21 +1662,41 @@ impl StoreBridge {
                 return;
             }
 
-            // Detect root folder by searching for .info file
+            // Detect root folder by searching upward from the executable for this game's .info manifest.
+            // Never delete a directory unless goggame-<id>.info (or a .info inside a non-root/non-home folder)
+            // was actually found, and never delete the home directory or base install directory.
+            let expanded_current = crate::core::paths::expand_home(&current_path);
+            let expected_info_name = format!("goggame-{}.info", slug);
+            let home_dir = std::env::var("HOME").ok().map(std::path::PathBuf::from);
             let mut detected_root = None;
-            let mut p = std::path::Path::new(&current_path).to_path_buf();
-            
-            // Heuristic: Check up to 4 levels up for a .info file
+            let mut p = if expanded_current.is_file() {
+                expanded_current.parent().map(|pp| pp.to_path_buf()).unwrap_or_else(|| expanded_current.clone())
+            } else {
+                expanded_current.clone()
+            };
+
             for _ in 0..4 {
+                if home_dir.as_ref().is_some_and(|h| *h == p) || p.parent().is_none() {
+                    break;
+                }
                 if let Ok(entries) = std::fs::read_dir(&p) {
+                    let mut fallback_info = false;
+                    let mut exact_info = false;
                     for entry in entries.filter_map(|e| e.ok()) {
-                        if entry.path().is_file() && entry.path().extension().is_some_and(|e| e == "info") {
-                            detected_root = Some(p.clone());
-                            break;
+                        let ep = entry.path();
+                        if ep.is_file() && ep.extension().is_some_and(|e| e == "info") {
+                            if ep.file_name().and_then(|n| n.to_str()) == Some(expected_info_name.as_str()) {
+                                exact_info = true;
+                                break;
+                            }
+                            fallback_info = true;
                         }
                     }
+                    if exact_info || fallback_info {
+                        detected_root = Some(p.clone());
+                        break;
+                    }
                 }
-                if detected_root.is_some() { break; }
                 if let Some(parent) = p.parent() {
                     p = parent.to_path_buf();
                 } else {
@@ -1686,10 +1706,14 @@ impl StoreBridge {
 
             if let Some(root) = detected_root {
                 log::info!("[StoreBridge] Deleting GOG game folder: {:?}", root);
-                let _ = std::fs::remove_dir_all(&root);
+                if let Err(e) = std::fs::remove_dir_all(&root) {
+                    log::warn!("[StoreBridge] Failed to delete GOG game folder {:?}: {}", root, e);
+                }
+            } else if expanded_current.is_file() {
+                log::warn!("[StoreBridge] Could not detect root folder for GOG game {}, deleting executable", rom_id);
+                let _ = std::fs::remove_file(&expanded_current);
             } else {
-                log::warn!("[StoreBridge] Could not detect root folder for GOG game {}, deleting executable if it exists", rom_id);
-                let _ = std::fs::remove_file(&current_path);
+                log::warn!("[StoreBridge] Skipping folder deletion for {}: no .info manifest found at {:?}", rom_id, expanded_current);
             }
 
             // Delete prefix if requested
@@ -1700,16 +1724,19 @@ impl StoreBridge {
                          if let Ok(prefix_opt) = stmt.query_row([&rom_id], |row| row.get::<_, Option<String>>(0)) {
                              if let Some(prefix) = prefix_opt {
                                  if !prefix.is_empty() {
-                                     log::info!("[StoreBridge] Deleting Wine prefix: {}", prefix);
-                                     let _ = std::fs::remove_dir_all(std::path::Path::new(&prefix));
+                                     let expanded_prefix = crate::core::paths::expand_home(&prefix);
+                                     log::info!("[StoreBridge] Deleting Wine prefix: {:?}", expanded_prefix);
+                                     let _ = std::fs::remove_dir_all(&expanded_prefix);
                                  }
                              }
                          }
                     }
-                    // Clear the prefix in the database
-                    let _ = conn.execute("UPDATE pc_configurations SET wine_prefix = NULL WHERE rom_id = ?1", [&rom_id]);
+                    // Clear the prefix and working_dir in the database
+                    let _ = conn.execute("UPDATE pc_configurations SET wine_prefix = NULL, working_dir = NULL WHERE rom_id = ?1", [&rom_id]);
                 }
             }
+
+            crate::core::gog::GogDownloader::remove_manifest(&slug);
 
             // Update database to uninstalled state
             if let Ok(db) = crate::core::db::DbManager::open(&db_path) {
@@ -1754,13 +1781,15 @@ impl StoreBridge {
                     let stderr = child.stderr.take().unwrap();
                     let stdout = child.stdout.take().unwrap();
                     let rom_id_stderr = rom_id.clone();
+                    let error_mutex = std::sync::Arc::new(std::sync::Mutex::new(None::<String>));
                     
-                    let info_path_mutex = std::sync::Arc::new(std::sync::Mutex::new(None::<String>));
-
-                    let parse_and_broadcast = |reader: Box<dyn Read + Send>, rid: String, path_mutex: std::sync::Arc<std::sync::Mutex<Option<String>>>, base_install_path: String| {
+                    let parse_and_broadcast = |reader: Box<dyn Read + Send>, rid: String, err_mutex: std::sync::Arc<std::sync::Mutex<Option<String>>>| {
                         let mut reader = BufReader::new(reader);
                         let mut buf = Vec::new();
                         let mut last_progress = 0.0f32;
+                        let mut last_dl = String::new();
+                        let mut last_disk = String::new();
+                        let mut last_eta = String::new();
 
                         for byte_result in (&mut reader).bytes() {
                             if let Ok(b) = byte_result {
@@ -1768,24 +1797,26 @@ impl StoreBridge {
                                     if !buf.is_empty() {
                                         if let Ok(line) = String::from_utf8(buf.clone()) {
                                             let clean = crate::core::gog::strip_ansi(line.trim());
-                                            
-                                            // Extract the game directory created by lgogdownloader
-                                            if path_mutex.lock().unwrap().is_none() {
-                                                let mut root_path = base_install_path.clone();
-                                                if !root_path.ends_with('/') { root_path.push('/'); }
-                                                
-                                                if let Some(idx) = clean.find(&root_path) {
-                                                    let rest = &clean[idx + root_path.len()..];
-                                                    if let Some(slash_idx) = rest.find('/') {
-                                                        let game_folder = &rest[..slash_idx];
-                                                        let exact_dir = format!("{}{}", root_path, game_folder);
-                                                        *path_mutex.lock().unwrap() = Some(exact_dir);
-                                                    }
+
+                                            if clean.starts_with("ERROR")
+                                                || clean.starts_with("CRITICAL")
+                                                || clean.starts_with("Error:")
+                                                || clean.contains("Failed to")
+                                            {
+                                                log::error!("[GogBridge] gogdl reported error: {}", clean);
+                                                let mut guard = err_mutex.lock().unwrap();
+                                                if guard.is_none() {
+                                                    *guard = Some(clean.clone());
                                                 }
                                             }
 
-                                            if let Some((opt_p, status_json)) = crate::core::gog::GogDownloader::parse_install_progress(&line, last_progress) {
-                                                if let Some(p) = opt_p { last_progress = p; }
+                                            if let Some(status_json) = crate::core::gog::GogDownloader::parse_install_progress_line(
+                                                &line,
+                                                &mut last_progress,
+                                                &mut last_dl,
+                                                &mut last_disk,
+                                                &mut last_eta,
+                                            ) {
                                                 let _ = broadcast_msg(StoreMsg::InstallProgress(rid.clone(), last_progress, status_json));
                                             }
                                         }
@@ -1801,35 +1832,38 @@ impl StoreBridge {
                         last_progress
                     };
 
-                    let base_install_path = if let Some(parent) = std::path::Path::new(&install_path).parent() {
-                        parent.to_string_lossy().to_string()
-                    } else {
-                        install_path.clone()
-                    };
-
                     let rom_id_stdout = rom_id.clone();
-                    let info_path_mutex_clone = info_path_mutex.clone();
-                    let install_path_stdout = base_install_path.clone();
+                    let error_mutex_stdout = error_mutex.clone();
                     let stdout_handle = std::thread::spawn(move || {
-                        parse_and_broadcast(Box::new(stdout), rom_id_stdout, info_path_mutex_clone, install_path_stdout);
+                        parse_and_broadcast(Box::new(stdout), rom_id_stdout, error_mutex_stdout);
                     });
 
-                    let info_path_mutex_stderr = info_path_mutex.clone();
-                    let install_path_stderr = base_install_path.clone();
-                    parse_and_broadcast(Box::new(stderr), rom_id_stderr, info_path_mutex_stderr, install_path_stderr);
+                    let error_mutex_stderr = error_mutex.clone();
+                    parse_and_broadcast(Box::new(stderr), rom_id_stderr, error_mutex_stderr);
 
                     match child.wait() {
                         Ok(status) if status.success() => {
                             let _ = stdout_handle.join();
-                            
-                            let captured_dir = info_path_mutex.lock().unwrap().clone();
-                            let exe_path = if let Some(ref game_dir) = captured_dir {
-                                log::info!("[GogBridge] Extracted Exact Game Directory: {}", game_dir);
-                                crate::core::gog::GogDownloader::find_exe_from_info_dir(&game_dir)
-                                    .unwrap_or_else(|| game_dir.clone())
-                            } else {
-                                log::warn!("[GogBridge] Failed to extract the game directory from output stream.");
-                                install_path.clone()
+
+                            if let Some(err_msg) = error_mutex.lock().unwrap().clone() {
+                                log::error!("[GogBridge] Install aborted despite exit 0: {}", err_msg);
+                                let _ = broadcast_msg(StoreMsg::InstallFinished(rom_id, false, err_msg));
+                                return;
+                            }
+
+                            let expanded_install = crate::core::paths::expand_home(&install_path);
+                            let search_root = expanded_install.to_string_lossy().to_string();
+
+                            let located = crate::core::gog::GogDownloader::find_game_dir_and_exe(&search_root, Some(&slug));
+
+                            let (captured_dir, exe_path) = match located {
+                                Some((dir, exe)) => (Some(dir), exe),
+                                None => {
+                                    let msg = "gogdl did not download game files (no .info manifest found).".to_string();
+                                    log::error!("[GogBridge] {}", msg);
+                                    let _ = broadcast_msg(StoreMsg::InstallFinished(rom_id, false, msg));
+                                    return;
+                                }
                             };
 
                             log::info!("[GogBridge] Install complete, exe_path={}", exe_path);
@@ -1839,20 +1873,27 @@ impl StoreBridge {
                             if let Ok(db) = crate::core::db::DbManager::open(&db_path) {
                                 let conn = db.get_connection();
                                 
-                                let exe_filename = std::path::Path::new(&exe_path)
-                                    .file_name()
-                                    .unwrap_or_default()
-                                    .to_string_lossy()
-                                    .to_string();
-
                                 let _ = conn.execute(
-                                    "UPDATE roms SET path = ?1, filename = ?2 WHERE id = ?3",
-                                    [&exe_path, &exe_filename, &rom_id],
+                                    "UPDATE roms SET path = ?1 WHERE id = ?2",
+                                    [&exe_path, &rom_id],
                                 );
                                 let _ = conn.execute(
                                     "UPDATE metadata SET is_installed = 1 WHERE rom_id = ?1",
                                     [&rom_id],
                                 );
+                                if let Some(ref game_dir) = captured_dir {
+                                    let _ = db.update_working_dir(&rom_id, game_dir);
+                                }
+                                if crate::core::comet::CometWrapper::is_enabled() {
+                                    if let Ok(server_secs) = crate::core::comet::CometWrapper::get_server_playtime_secs(&slug) {
+                                        if server_secs > 0 {
+                                            let _ = conn.execute(
+                                                "UPDATE metadata SET total_play_time = MAX(COALESCE(total_play_time, 0), ?1) WHERE rom_id = ?2",
+                                                rusqlite::params![server_secs, &rom_id],
+                                            );
+                                        }
+                                    }
+                                }
 
                                 // Post-install artwork: Try to extract icon from the game folder
                                 if let Some(ref game_dir) = captured_dir {
@@ -1930,7 +1971,7 @@ impl StoreBridge {
                             let msg = if status.signal() == Some(15) {
                                 "Cancelled".to_string()
                             } else {
-                                format!("lgogdownloader exited with status: {}", status)
+                                format!("gogdl exited with status: {}", status)
                             };
                             let _ = broadcast_msg(StoreMsg::InstallFinished(rom_id, false, msg));
                         }
@@ -1999,15 +2040,9 @@ impl StoreBridge {
                 if let Ok(db) = crate::core::db::DbManager::open(&db_path) {
                     let conn = db.get_connection();
                     
-                    let exe_filename = std::path::Path::new(&exe_path)
-                        .file_name()
-                        .unwrap_or_default()
-                        .to_string_lossy()
-                        .to_string();
-
                     let result = conn.execute(
-                        "UPDATE roms SET path = ?1, filename = ?2 WHERE id = ?3",
-                        [&exe_path, &exe_filename, &rom_id],
+                        "UPDATE roms SET path = ?1 WHERE id = ?2",
+                        [&exe_path, &rom_id],
                     );
                     
                     if let Err(e) = result {
@@ -2020,6 +2055,16 @@ impl StoreBridge {
                         "UPDATE metadata SET is_installed = 1 WHERE rom_id = ?1",
                         [&rom_id],
                     );
+                    if crate::core::comet::CometWrapper::is_enabled() {
+                        if let Ok(server_secs) = crate::core::comet::CometWrapper::get_server_playtime_secs(&slug) {
+                            if server_secs > 0 {
+                                let _ = conn.execute(
+                                    "UPDATE metadata SET total_play_time = MAX(COALESCE(total_play_time, 0), ?1) WHERE rom_id = ?2",
+                                    rusqlite::params![server_secs, &rom_id],
+                                );
+                            }
+                        }
+                    }
 
                     let _ = broadcast_msg(StoreMsg::InstallFinished(
                         rom_id, true, "Imported successfully".into()

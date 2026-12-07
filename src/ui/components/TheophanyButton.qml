@@ -90,7 +90,7 @@ Button {
                         
                         SequentialAnimation on opacity {
                             loops: Animation.Infinite
-                            running: control.loading
+                            running: control.loading && control.visible
                             NumberAnimation { from: 0.2; to: 1; duration: 400; easing.type: Easing.InOutQuad }
                             NumberAnimation { from: 1; to: 0.2; duration: 400; easing.type: Easing.InOutQuad }
                             PauseAnimation { duration: index * 200 }
