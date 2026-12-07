@@ -242,11 +242,15 @@ Rectangle {
             }
         }
         function onPlaytimeUpdated(romId) {
-
-            if (String(root.gameId) === String(romId) && (!appSettings.isPlatformRaActive(root.gamePlatformType) || root.gamePlatformType.toLowerCase() === "dos")) {
-                // Skiping RA fetch for non-RA platforms
-            } else if (String(root.gameId) === String(romId)) {
-                root.refreshAchievements(true)
+            if (String(root.gameId) === String(romId)) {
+                var pType = root.gamePlatformType.toLowerCase()
+                if (pType === "gog" && appSettings.useComet) {
+                    root.refreshAchievements(true)
+                } else if (!appSettings.isPlatformRaActive(root.gamePlatformType) || pType === "dos") {
+                    // Skipping RA fetch for non-RA platforms
+                } else {
+                    root.refreshAchievements(true)
+                }
             }
         }
 
@@ -601,6 +605,10 @@ Rectangle {
                 var appid = root.gameFilename.replace(".acf", "")
                 storeBridge.refresh_steam_achievements(appid, steamUser, steamKey)
             }
+        } else if (root.gamePlatformType.toLowerCase() === "gog") {
+            if (rs.useComet) {
+                storeBridge.refresh_gog_achievements(root.gameId)
+            }
         } else {
             var user = rs.retroAchievementsUser
             var key = rs.retroAchievementsToken
@@ -661,6 +669,55 @@ Rectangle {
                 }
             } else {
                  if (!root._silentRefresh) raOverlay.infoText = "Steam API Error: " + message
+            }
+        }
+
+        function onGogAchievementsFinished(json, success, message) {
+            if (success) {
+                try {
+                    var data = JSON.parse(json)
+                    root._steamAchievementsUnlocked = data.unlocked_count || 0
+                    root._steamAchievementsCount = data.total_count || 0
+
+                    achievementModel.clear()
+
+                    var newBadges = []
+                    if (data.achievements && data.achievements.length > 0) {
+                        var list = data.achievements
+                        for (var i = 0; i < list.length; i++) {
+                            var ach = list[i]
+                            var iconUrl = ach.unlocked ? (ach.icon || "") : (ach.icongray || "")
+
+                            achievementModel.append({
+                                id: String(ach.name || ""),
+                                title: ach.displayName || ach.name || "Hidden Achievement",
+                                description: ach.description || "",
+                                points: 0,
+                                badgeName: iconUrl,
+                                unlocked: !!ach.unlocked,
+                                dateEarned: ach.date_unlocked || ""
+                            })
+
+                            if (ach.unlocked) {
+                                newBadges.push({ "iconUrl": iconUrl })
+                            }
+                        }
+                    }
+
+                    root._steamRecentBadges = newBadges.slice(Math.max(newBadges.length - 8, 0)).reverse()
+
+                    var badgeUrls = root._steamRecentBadges.map(b => b.iconUrl)
+                    gameModel.updateGameAchievements(root.gameId, root._steamAchievementsCount, root._steamAchievementsUnlocked, JSON.stringify(badgeUrls))
+
+                    raOverlay.infoText = "GOG Achievements"
+                    raOverlay.unlockedCount = root._steamAchievementsUnlocked
+                    raOverlay.totalCount = root._steamAchievementsCount
+                    if (!root._silentRefresh) raOverlay.visible = true
+                } catch(e) {
+                    if (!root._silentRefresh) raOverlay.infoText = "Error parsing GOG achievements"
+                }
+            } else {
+                if (!root._silentRefresh) raOverlay.infoText = "GOG Achievements: " + message
             }
         }
     }
@@ -1613,6 +1670,113 @@ Rectangle {
                         color: Theme.accent
                         font.pixelSize: 16
                         opacity: steamCardMouse.containsMouse ? 1 : 0.4
+                        Behavior on opacity { NumberAnimation { duration: 150 } }
+                    }
+                }
+            }
+
+            // GOG Achievement Card
+            Rectangle {
+                id: gogAchievementCard
+                Layout.fillWidth: true
+                Layout.preferredHeight: 80
+                Layout.topMargin: 5
+                visible: root.gamePlatformType.toLowerCase() === "gog" &&
+                         appSettings.useComet
+                color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.05)
+                border.color: gogCardMouse.containsMouse ? Theme.accent : Qt.rgba(Theme.border.r, Theme.border.g, Theme.border.b, 0.3)
+                border.width: 1
+                radius: 8
+                clip: true
+
+                Behavior on border.color { ColorAnimation { duration: 150 } }
+                Behavior on color { ColorAnimation { duration: 150 } }
+
+                MouseArea {
+                    id: gogCardMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        raOverlay.infoText = "Checking GOG Achievements..."
+                        raOverlay.visible = true
+                        root.refreshAchievements(false)
+                    }
+                }
+
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.margins: 12
+                    spacing: 15
+
+                    Item {
+                        width: 44; height: 44
+
+                        Rectangle {
+                            anchors.fill: parent
+                            radius: 22
+                            color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.15)
+
+                            Image {
+                                anchors.centerIn: parent
+                                source: "file://" + appInfo.getAssetsDir() + "/systems/gog.png"
+                                width: 28; height: 28
+                                fillMode: Image.PreserveAspectFit
+                            }
+                        }
+                    }
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 2
+
+                        Text {
+                            text: "GOG Achievements"
+                            color: Theme.accent
+                            font.pixelSize: 14
+                            font.bold: true
+                        }
+
+                        Text {
+                            text: root._steamAchievementsCount > 0 ? (root._steamAchievementsUnlocked + " / " + root._steamAchievementsCount + " Unlocked") : (root._steamAchievementsUnlocked > 0 ? (root._steamAchievementsUnlocked + " Unlocked") : "Click to check achievements")
+                            color: Theme.text
+                            font.pixelSize: 12
+                            opacity: 0.8
+                        }
+                    }
+
+                    Row {
+                        spacing: -8
+                        Layout.alignment: Qt.AlignVCenter
+                        visible: root._steamAchievementsUnlocked > 0
+
+                        Repeater {
+                            model: root._steamRecentBadges
+                            delegate: Item {
+                                width: 34; height: 34
+
+                                Rectangle {
+                                    width: 32; height: 32; radius: 4
+                                    color: "#111"
+                                    border.color: Theme.accent
+                                    border.width: 1
+                                    clip: true
+
+                                    Image {
+                                        anchors.fill: parent
+                                        source: modelData.iconUrl !== "" ? modelData.iconUrl : "file://" + appInfo.getAssetsDir() + "/systems/gog.png"
+                                        fillMode: Image.PreserveAspectFit
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Text {
+                        text: "❯"
+                        color: Theme.accent
+                        font.pixelSize: 16
+                        opacity: gogCardMouse.containsMouse ? 1 : 0.4
                         Behavior on opacity { NumberAnimation { duration: 150 } }
                     }
                 }

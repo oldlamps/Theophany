@@ -345,4 +345,155 @@ impl CometWrapper {
         let mins = json.get("time_sum").and_then(|v| v.as_i64()).unwrap_or(0);
         Ok(mins * 60)
     }
+
+    /// Resolves a GOG game's `clientId` from local `goggame-<id>.info`, cache, or GOG's build metadata.
+    fn resolve_client_id(game_id: &str, game_dir: Option<&str>) -> Option<String> {
+        if let Some(cid) = GogDownloader::read_client_id_from_dir(game_id, game_dir) {
+            return Some(cid);
+        }
+
+        let cache_path = crate::core::paths::get_config_dir().join("gog_client_ids.json");
+        let mut cache: std::collections::HashMap<String, String> = std::fs::read_to_string(&cache_path)
+            .ok()
+            .and_then(|c| serde_json::from_str(&c).ok())
+            .unwrap_or_default();
+        if let Some(cid) = cache.get(game_id) {
+            if !cid.is_empty() {
+                return Some(cid.clone());
+            }
+        }
+
+        let client = reqwest::blocking::Client::builder()
+            .timeout(std::time::Duration::from_secs(10))
+            .build()
+            .ok()?;
+
+        for os in ["windows", "linux"] {
+            let builds_url = format!(
+                "https://content-system.gog.com/products/{}/os/{}/builds?generation=2",
+                game_id, os
+            );
+            let Ok(resp) = client.get(&builds_url).send() else { continue };
+            if !resp.status().is_success() { continue; }
+            let Ok(builds) = resp.json::<serde_json::Value>() else { continue };
+            let Some(meta_url) = builds
+                .get("items")
+                .and_then(|i| i.as_array())
+                .and_then(|a| a.first())
+                .and_then(|b| b.get("link"))
+                .and_then(|l| l.as_str()) else { continue };
+
+            let Ok(meta_resp) = client.get(meta_url).send() else { continue };
+            if !meta_resp.status().is_success() { continue; }
+            let Ok(bytes) = meta_resp.bytes() else { continue };
+
+            let mut decoder = flate2::read::ZlibDecoder::new(&bytes[..]);
+            let mut decoded = String::new();
+            if std::io::Read::read_to_string(&mut decoder, &mut decoded).is_err() {
+                continue;
+            }
+            if let Ok(meta) = serde_json::from_str::<serde_json::Value>(&decoded) {
+                if let Some(cid) = meta.get("clientId").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
+                    cache.insert(game_id.to_string(), cid.to_string());
+                    if let Ok(json) = serde_json::to_string_pretty(&cache) {
+                        let _ = std::fs::write(&cache_path, json);
+                    }
+                    return Some(cid.to_string());
+                }
+            }
+        }
+        None
+    }
+
+    /// Fetches GOG achievements for `game_id` (works for both installed and uninstalled games).
+    pub fn fetch_achievements(game_id: &str, game_dir: Option<&str>) -> anyhow::Result<String> {
+        let client_id = Self::resolve_client_id(game_id, game_dir)
+            .ok_or_else(|| anyhow::anyhow!("Could not resolve GOG clientId for {} (game may not have Galaxy achievements)", game_id))?;
+
+        let (access_token, _, fallback_uid) = GogDownloader::get_comet_credentials()?;
+        let (user_id, _) = Self::get_user_info(&access_token, &fallback_uid)?;
+        let url = format!(
+            "https://gameplay.gog.com/clients/{}/users/{}/achievements",
+            client_id, user_id
+        );
+
+        let client = reqwest::blocking::Client::builder()
+            .timeout(std::time::Duration::from_secs(15))
+            .build()?;
+        let resp = client.get(&url).bearer_auth(&access_token).send()?;
+        if !resp.status().is_success() {
+            return Err(anyhow::anyhow!("GOG achievements GET failed: HTTP {}", resp.status()));
+        }
+
+        let raw: serde_json::Value = resp.json()?;
+        let items = raw
+            .get("items")
+            .and_then(|i| i.as_array())
+            .cloned()
+            .unwrap_or_default();
+
+        let mut total_count = 0usize;
+        let mut unlocked_count = 0usize;
+        let mut achievements = Vec::with_capacity(items.len());
+
+        for item in items {
+            let date_unlocked = item
+                .get("date_unlocked")
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.is_empty())
+                .map(String::from);
+            let unlocked = date_unlocked.is_some();
+            total_count += 1;
+            if unlocked {
+                unlocked_count += 1;
+            }
+
+            let key = item
+                .get("achievement_key")
+                .or_else(|| item.get("achievement_id"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let visible = item.get("visible").and_then(|v| v.as_bool()).unwrap_or(true);
+            let name = item
+                .get("name")
+                .and_then(|v| v.as_str())
+                .filter(|_| visible || unlocked)
+                .unwrap_or("Hidden Achievement")
+                .to_string();
+            let desc = item
+                .get("description")
+                .and_then(|v| v.as_str())
+                .filter(|_| visible || unlocked)
+                .unwrap_or("")
+                .to_string();
+            let icon_unlocked = item
+                .get("image_url_unlocked")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let icon_locked = item
+                .get("image_url_locked")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+
+            achievements.push(serde_json::json!({
+                "name": key,
+                "displayName": name,
+                "description": desc,
+                "icon": icon_unlocked,
+                "icongray": icon_locked,
+                "unlocked": unlocked,
+                "date_unlocked": date_unlocked.unwrap_or_default(),
+            }));
+        }
+
+        Ok(serde_json::json!({
+            "total_count": total_count,
+            "unlocked_count": unlocked_count,
+            "achievements": achievements,
+        })
+        .to_string())
+    }
 }

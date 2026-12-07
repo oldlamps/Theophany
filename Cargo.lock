@@ -2130,6 +2130,7 @@ dependencies = [
  "cpp_build",
  "crc32fast",
  "env_logger",
+ "flate2",
  "futures-util",
  "hex",
  "linicon",

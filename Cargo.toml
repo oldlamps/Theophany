@@ -16,6 +16,7 @@ hex = "0.4"
 uuid = { version = "1.6", features = ["v4", "fast-rng", "macro-diagnostics"] }
 md5 = "0.7"
 zip = "0.6"
+flate2 = "1.0"
 log = "0.4"
 env_logger = "0.10"
 url = "2.5"

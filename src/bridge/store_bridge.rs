@@ -56,6 +56,7 @@ pub struct StoreBridge {
     featuredContentReceived: qt_signal!(json: QString),
     folderAnalyzed: qt_signal!(json: QString),
     steamAchievementsFinished: qt_signal!(json: QString, success: bool, message: QString),
+    gogAchievementsFinished: qt_signal!(json: QString, success: bool, message: QString),
     exodosLibraryFinished: qt_signal!(results: QString),
     gogLibraryFinished: qt_signal!(results: QString),
     gogAuthUrlReceived: qt_signal!(url: QString),
@@ -80,6 +81,7 @@ pub struct StoreBridge {
     refresh_remote_steam_library: qt_method!(fn(&self, steam_id: QString, api_key: QString)),
     auto_detect_steam_id: qt_method!(fn(&self) -> QString),
     refresh_steam_achievements: qt_method!(fn(&self, app_id: QString, steam_id: QString, api_key: QString)),
+    refresh_gog_achievements: qt_method!(fn(&self, rom_id: String)),
     refresh_heroic_library: qt_method!(fn(&self)),
     refresh_lutris_library: qt_method!(fn(&self)),
     refresh_legendary_library: qt_method!(fn(&self)),
@@ -151,6 +153,7 @@ enum StoreMsg {
     FeaturedContentReceived(String),
     FolderAnalyzed(String),
     SteamAchievementsFinished(String, bool, String),
+    GogAchievementsFinished(String, bool, String),
     InstallStarted(String, u32),
     ExoDosLibraryFinished(String),
     GogLibraryFinished(String),
@@ -223,6 +226,7 @@ impl StoreBridge {
                     StoreMsg::FeaturedContentReceived(j) => self.featuredContentReceived(j.into()),
                     StoreMsg::FolderAnalyzed(j) => self.folderAnalyzed(j.into()),
                     StoreMsg::SteamAchievementsFinished(j, s, m) => self.steamAchievementsFinished(j.into(), s, m.into()),
+                    StoreMsg::GogAchievementsFinished(j, s, m) => self.gogAchievementsFinished(j.into(), s, m.into()),
                     StoreMsg::ExoDosLibraryFinished(j) => self.exodosLibraryFinished(j.into()),
                     StoreMsg::GogLibraryFinished(j) => self.gogLibraryFinished(j.into()),
                     StoreMsg::GogAuthUrlReceived(url) => self.gogAuthUrlReceived(url.into()),
@@ -460,6 +464,40 @@ impl StoreBridge {
             let results = StoreManager::scan_steam_games();
             let json = serde_json::to_string(&results).unwrap_or_default();
             let _ = tx.send(StoreMsg::SteamLibraryFinished(json));
+        });
+    }
+
+    fn refresh_gog_achievements(&self, rom_id: String) {
+        self.ensure_channels();
+        let tx = self.tx.borrow().as_ref().unwrap().clone();
+
+        std::thread::spawn(move || {
+            let game_id = rom_id.strip_prefix("gog-").unwrap_or(&rom_id).to_string();
+            let db_path = crate::core::paths::get_data_dir().join("games.db");
+            let game_dir = crate::core::db::DbManager::open(&db_path).ok().and_then(|db| {
+                let wdir = db
+                    .get_pc_config(&rom_id)
+                    .ok()
+                    .flatten()
+                    .and_then(|c| c.working_dir)
+                    .filter(|s| !s.trim().is_empty());
+                wdir.or_else(|| {
+                    db.get_rom_path(&rom_id)
+                        .ok()
+                        .flatten()
+                        .and_then(|p| std::path::Path::new(&p).parent().map(|d| d.to_string_lossy().to_string()))
+                })
+            });
+
+            match crate::core::comet::CometWrapper::fetch_achievements(&game_id, game_dir.as_deref()) {
+                Ok(json) => {
+                    let _ = tx.send(StoreMsg::GogAchievementsFinished(json, true, "Success".into()));
+                }
+                Err(e) => {
+                    log::warn!("[Comet] Failed to fetch GOG achievements for {}: {}", rom_id, e);
+                    let _ = tx.send(StoreMsg::GogAchievementsFinished("{}".into(), false, e.to_string()));
+                }
+            }
         });
     }
 
