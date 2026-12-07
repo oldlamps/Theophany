@@ -242,6 +242,7 @@ Dialog {
             mangohudCheck.checked = (currentConfig.use_mangohud !== undefined) ? !!currentConfig.use_mangohud : !!platformDefaults.use_mangohud
             steamCompatCheck.checked = (currentConfig.steam_compat_mode !== undefined) ? !!currentConfig.steam_compat_mode : (platformDefaults.steam_compat_mode !== undefined ? !!platformDefaults.steam_compat_mode : true)
             enableWaylandCheck.checked = (currentConfig.enable_wayland !== undefined && currentConfig.enable_wayland !== null) ? !!currentConfig.enable_wayland : (platformDefaults.enable_wayland !== undefined && platformDefaults.enable_wayland !== null ? !!platformDefaults.enable_wayland : (typeof appSettings !== "undefined" && appSettings ? !!appSettings.defaultProtonUseWayland : false))
+            enableGamemodeCheck.checked = (currentConfig.enable_gamemode !== undefined && currentConfig.enable_gamemode !== null) ? !!currentConfig.enable_gamemode : (platformDefaults.enable_gamemode !== undefined && platformDefaults.enable_gamemode !== null ? !!platformDefaults.enable_gamemode : (typeof appSettings !== "undefined" && appSettings ? !!appSettings.defaultProtonUseGamemode : false))
             preLaunchField.text = (currentConfig.pre_launch_script !== undefined) ? (currentConfig.pre_launch_script || "") : ""
             postLaunchField.text = (currentConfig.post_launch_script !== undefined) ? (currentConfig.post_launch_script || "") : ""
 
@@ -1424,6 +1425,12 @@ Dialog {
                                             text: "Enable Wayland (Sets PROTON_ENABLE_WAYLAND=1)"
                                             visible: root.isWindows
                                         }
+
+                                        TheophanyCheckBox {
+                                            id: enableGamemodeCheck
+                                            text: "Enable GameMode (Prepends gamemoderun)"
+                                            visible: root.isWindows
+                                        }
                                     }
 
                                     Rectangle { Layout.fillWidth: true; height: 1; color: Theme.border }
@@ -1733,6 +1740,7 @@ Dialog {
             config["no_runtime"] = noRuntimeCheck.checked
             config["log_level"] = logLevelCombo.currentText
             config["enable_wayland"] = enableWaylandCheck.checked
+            config["enable_gamemode"] = enableGamemodeCheck.checked
         }
 
         // Cloud Saves

@@ -1359,6 +1359,7 @@ ApplicationWindow {
                      settingsDialog.currentDefaultProtonUseGamescope = appSettings.defaultProtonUseGamescope
                      settingsDialog.currentDefaultProtonUseMangohud = appSettings.defaultProtonUseMangohud
                      settingsDialog.currentDefaultProtonUseWayland = appSettings.defaultProtonUseWayland
+                     settingsDialog.currentDefaultProtonUseGamemode = appSettings.defaultProtonUseGamemode
                      settingsDialog.currentDefaultProtonGamescopeArgs = appSettings.defaultProtonGamescopeArgs
                      settingsDialog.currentDefaultProtonGamescopeW = appSettings.defaultProtonGamescopeW
                      settingsDialog.currentDefaultProtonGamescopeH = appSettings.defaultProtonGamescopeH
@@ -1788,9 +1789,23 @@ ApplicationWindow {
                                  
                                  Behavior on width { NumberAnimation { duration: 250; easing.type: Easing.InOutQuad } }
                                  Behavior on opacity { NumberAnimation { duration: 200 } }
+
+                                  Timer {
+                                      id: searchDebounceTimer
+                                      interval: 250
+                                      repeat: false
+                                      onTriggered: {
+                                          if (gameModel) gameModel.setSearchFilter(searchField.text)
+                                      }
+                                  }
                                  
                                  onTextChanged: {
-                                     if (gameModel) gameModel.setSearchFilter(text)
+                                     if (text === "") {
+                                          searchDebounceTimer.stop()
+                                          if (gameModel) gameModel.setSearchFilter("")
+                                      } else {
+                                          searchDebounceTimer.restart()
+                                      }
                                  }
                                  Keys.onPressed: (event) => {
                                       if ((event.key === Qt.Key_Enter || event.key === Qt.Key_Return) && (event.modifiers & Qt.ControlModifier)) {
@@ -1835,50 +1850,24 @@ ApplicationWindow {
                              }
                          }
 
-                         // Grid Scale Slider
-                         Slider {
-                             visible: viewStack.currentIndex === 0
-                             from: 0.5
-                             to: 1.5
-                             value: window.gridScale
-                             onMoved: {
-                                 window.gridScale = value
-                                 appSettings.gridScale = value
-                                 appSettings.save()
-                             }
-                             Layout.preferredWidth: 100
-                             TheophanyTooltip {
-                                 visible: parent.hovered || parent.pressed
-                                 text: Math.round(parent.value * 100) + "%"
-                             }
+                         // Show Installed Only Toggle (always visible next to sort options)
+                         TheophanyButton {
+                             id: topInstalledButton
+                             checkable: true
+                             checked: filterBar.installedButton.checked
+                             text: "💾"
+                             font.pixelSize: 16
+                             primary: checked
+                             Layout.preferredWidth: 36
+                             Layout.preferredHeight: 36
+                             tooltipText: checked ? "Show All Games" : "Show Installed Only"
 
-                             background: Rectangle {
-                                 x: parent.leftPadding
-                                 y: parent.topPadding + parent.availableHeight / 2 - height / 2
-                                 implicitWidth: 200
-                                 implicitHeight: 4
-                                 width: parent.availableWidth
-                                 height: implicitHeight
-                                 radius: 2
-                                 color: Theme.border
-
-                                 Rectangle {
-                                     width: parent.visualPosition * parent.width
-                                     height: parent.height
-                                     color: Theme.accent
-                                     radius: 2
-                                 }
+                             onClicked: {
+                                 filterBar.installedButton.checked = checked
+                                 if (gameModel) gameModel.setInstalledOnly(checked)
+                                 filterBar.currentTargetFilters = filterBar.isFiltered ? filterBar.getFilterState() : null
+                                 filterBar.filterChanged()
                              }
-
-                             handle: Rectangle {
-                                 x: parent.leftPadding + parent.visualPosition * (parent.availableWidth - width)
-                                 y: parent.topPadding + parent.availableHeight / 2 - height / 2
-                                 implicitWidth: 16
-                                 implicitHeight: 16
-                                 radius: 8
-                                 color: parent.pressed ? Theme.accent : "#f6f6f6"
-                                 border.color: Theme.accent
-                              }
                          }
 
                          // Top Bar Sort (Only for Grid)
@@ -2936,6 +2925,53 @@ ApplicationWindow {
 
                         Item { Layout.fillWidth: true }
 
+                        // Grid Scale Slider (in bottom info bar left of Activity Center)
+                        Slider {
+                            visible: viewStack.currentIndex === 0
+                            from: 0.5
+                            to: 1.5
+                            value: window.gridScale
+                            onMoved: {
+                                window.gridScale = value
+                                appSettings.gridScale = value
+                                appSettings.save()
+                            }
+                            Layout.preferredWidth: 90
+                            Layout.alignment: Qt.AlignVCenter
+                            TheophanyTooltip {
+                                visible: parent.hovered || parent.pressed
+                                text: "Zoom: " + Math.round(parent.value * 100) + "%"
+                            }
+
+                            background: Rectangle {
+                                x: parent.leftPadding
+                                y: parent.topPadding + parent.availableHeight / 2 - height / 2
+                                implicitWidth: 160
+                                implicitHeight: 4
+                                width: parent.availableWidth
+                                height: implicitHeight
+                                radius: 2
+                                color: Theme.border
+
+                                Rectangle {
+                                    width: parent.visualPosition * parent.width
+                                    height: parent.height
+                                    color: Theme.accent
+                                    radius: 2
+                                }
+                            }
+
+                            handle: Rectangle {
+                                x: parent.leftPadding + parent.visualPosition * (parent.availableWidth - width)
+                                y: parent.topPadding + parent.availableHeight / 2 - height / 2
+                                implicitWidth: 14
+                                implicitHeight: 14
+                                radius: 7
+                                color: parent.pressed ? Theme.accent : "#f6f6f6"
+                                border.color: Theme.accent
+                            }
+                        }
+
                         // Activity Status Pill (Interactive Trigger for Activity Center)
                         Rectangle {
                             id: activityPill
@@ -3538,6 +3574,7 @@ ApplicationWindow {
         currentDefaultProtonUseGamescope: appSettings.defaultProtonUseGamescope
         currentDefaultProtonUseMangohud: appSettings.defaultProtonUseMangohud
         currentDefaultProtonUseWayland: appSettings.defaultProtonUseWayland
+        currentDefaultProtonUseGamemode: appSettings.defaultProtonUseGamemode
         currentDefaultProtonGamescopeArgs: appSettings.defaultProtonGamescopeArgs
         currentDefaultProtonGamescopeW: appSettings.defaultProtonGamescopeW
         currentDefaultProtonGamescopeH: appSettings.defaultProtonGamescopeH
@@ -3561,7 +3598,7 @@ ApplicationWindow {
         availableRegions: gameModel.getRegions()
         availableScrapers: gameModel.getAvailableScrapers()
         
-        onSettingsApplied: (viewMode, showFilter, defRegion, themeName, raUser, raToken, raEnabled, showTray, closeToTray, aiEnabled, ollamaUrl, ollamaModel, detailsPreferVideo, ignoreTheInSort, aiDescriptionPrompt, defaultIgnoreOnDelete, activeMeta, activeImage, geminiKey, openaiKey, llmProvider, saveHeroicLocally, autoRescan, confirmQuit, gridScale, gridTitleOverlay, useCustomYtdlp, customYtdlpPath, defaultProtonRunner, defaultProtonPrefix, defaultProtonWrapper, defaultProtonUseGamescope, defaultProtonUseMangohud, defaultProtonUseWayland, defaultProtonGamescopeArgs, defaultProtonGamescopeW, defaultProtonGamescopeH, defaultProtonGamescopeOutW, defaultProtonGamescopeOutH, defaultProtonGamescopeRefresh, defaultProtonGamescopeScaling, defaultProtonGamescopeUpscaler, defaultProtonGamescopeFullscreen, hidePlatformsSidebar, checkUpdates, useCustomLegendary, customLegendaryPath, defaultInstallLocation, useCustomNile, customNilePath, useComet) => {
+        onSettingsApplied: (viewMode, showFilter, defRegion, themeName, raUser, raToken, raEnabled, showTray, closeToTray, aiEnabled, ollamaUrl, ollamaModel, detailsPreferVideo, ignoreTheInSort, aiDescriptionPrompt, defaultIgnoreOnDelete, activeMeta, activeImage, geminiKey, openaiKey, llmProvider, saveHeroicLocally, autoRescan, confirmQuit, gridScale, gridTitleOverlay, useCustomYtdlp, customYtdlpPath, defaultProtonRunner, defaultProtonPrefix, defaultProtonWrapper, defaultProtonUseGamescope, defaultProtonUseMangohud, defaultProtonUseWayland, defaultProtonGamescopeArgs, defaultProtonGamescopeW, defaultProtonGamescopeH, defaultProtonGamescopeOutW, defaultProtonGamescopeOutH, defaultProtonGamescopeRefresh, defaultProtonGamescopeScaling, defaultProtonGamescopeUpscaler, defaultProtonGamescopeFullscreen, hidePlatformsSidebar, checkUpdates, useCustomLegendary, customLegendaryPath, defaultInstallLocation, useCustomNile, customNilePath, useComet, defaultProtonUseGamemode) => {
              // Update Settings
              appSettings.defaultView = viewMode
              appSettings.showFilterBar = showFilter
@@ -3624,6 +3661,7 @@ ApplicationWindow {
              appSettings.useCustomNile = useCustomNile
              appSettings.customNilePath = customNilePath
              appSettings.useComet = useComet
+             appSettings.defaultProtonUseGamemode = defaultProtonUseGamemode
              appSettings.defaultInstallLocation = defaultInstallLocation
              
              appSettings.save()

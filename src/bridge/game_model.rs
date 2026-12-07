@@ -1639,6 +1639,7 @@ impl GameListModel {
                                             "use_gamescope": def_gamescope,
                                             "use_mangohud": def_mangohud,
                                             "enable_wayland": def_wayland,
+                                            "enable_gamemode": crate::bridge::settings::AppSettings::get_default_gamemode(),
                                             "gamescope_args": def_gs_args,
                                             "gs_state": {
                                                 "w": def_gs_w,
@@ -1880,6 +1881,7 @@ impl GameListModel {
                                 cloud_save_auto_sync: None,
                                 steam_compat_mode: Some(true),
                                 enable_wayland: defaults.get("enable_wayland").and_then(|v| v.as_bool()),
+                                enable_gamemode: defaults.get("enable_gamemode").and_then(|v| v.as_bool()),
                             };
                             
                             if let Err(e) = db.insert_pc_config(&new_config) {
@@ -3074,6 +3076,18 @@ impl GameListModel {
                                       .unwrap_or_else(|| crate::bridge::settings::AppSettings::get_pc_defaults().5);
                                   if enable_wayland { env_prefix.push_str("PROTON_ENABLE_WAYLAND=1 "); }
 
+                                  let enable_gamemode = c.enable_gamemode
+                                      .or_else(|| platform_defaults.as_ref().and_then(|d| d["enable_gamemode"].as_bool()))
+                                      .unwrap_or_else(crate::bridge::settings::AppSettings::get_default_gamemode);
+                                  if enable_gamemode && !wrapper_cmd.contains("gamemoderun") {
+                                      if wrapper_cmd.contains("firejail") {
+                                          // firejail is SUID and strips LD_PRELOAD, so gamemoderun must run inside it.
+                                          wrapper_cmd.push_str("gamemoderun ");
+                                      } else {
+                                          wrapper_cmd = format!("gamemoderun {}", wrapper_cmd);
+                                      }
+                                  }
+
                                   if let Some(l) = &c.log_level {
                                       match l.as_str() {
                                           "None" => env_prefix = env_prefix.replace("UMU_LOG=1 ", ""),
@@ -3157,6 +3171,16 @@ impl GameListModel {
                                   let enable_wayland = platform_defaults.as_ref().and_then(|d| d["enable_wayland"].as_bool())
                                       .unwrap_or_else(|| crate::bridge::settings::AppSettings::get_pc_defaults().5);
                                   if enable_wayland { env_prefix.push_str("PROTON_ENABLE_WAYLAND=1 "); }
+
+                                  let enable_gamemode = platform_defaults.as_ref().and_then(|d| d["enable_gamemode"].as_bool())
+                                      .unwrap_or_else(crate::bridge::settings::AppSettings::get_default_gamemode);
+                                  if enable_gamemode && !wrapper_cmd.contains("gamemoderun") {
+                                      if wrapper_cmd.contains("firejail") {
+                                          wrapper_cmd.push_str("gamemoderun ");
+                                      } else {
+                                          wrapper_cmd = format!("gamemoderun {}", wrapper_cmd);
+                                      }
+                                  }
 
                                   let log = platform_defaults.as_ref().and_then(|d| d["log_level"].as_str().map(|s| s.to_string()));
                                   if let Some(l) = log {
@@ -3508,6 +3532,29 @@ impl GameListModel {
                          let gog_working_dir_captured = working_dir.clone();
                          let rom_path_thread = rom_path.clone();
                          let mut comet_child_thread = comet_child;
+                         let comet_heartbeat_active = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(comet_enabled_for_gog));
+                         if comet_enabled_for_gog {
+                             if let Some(ref gid) = cloud_gog_slug {
+                                 let gid_hb = gid.clone();
+                                 let hb_flag = std::sync::Arc::clone(&comet_heartbeat_active);
+                                 std::thread::spawn(move || {
+                                     let mut elapsed = 0u32;
+                                     while hb_flag.load(std::sync::atomic::Ordering::Relaxed) {
+                                         std::thread::sleep(std::time::Duration::from_secs(1));
+                                         if !hb_flag.load(std::sync::atomic::Ordering::Relaxed) {
+                                             break;
+                                         }
+                                         elapsed += 1;
+                                         if elapsed >= 180 {
+                                             elapsed = 0;
+                                             if let Err(e) = crate::core::comet::CometWrapper::set_presence(&gid_hb, None) {
+                                                 log::warn!("[Comet] Presence heartbeat failed: {}", e);
+                                             }
+                                         }
+                                     }
+                                 });
+                             }
+                         }
                          let tx_thread = self.tx.borrow().clone();
                          
                          let is_host_for_polling = self.running_games.borrow().get(&rom_id_clone).map(|(_, ih)| std::sync::Arc::clone(ih));
@@ -3562,6 +3609,7 @@ impl GameListModel {
                               }
 
                               // ── GOG Galaxy Service (Comet): Stop daemon, clear presence & sync playtime ──
+                              comet_heartbeat_active.store(false, std::sync::atomic::Ordering::Relaxed);
                               if let Some(mut comet) = comet_child_thread.take() {
                                   log::info!("[Comet] Stopping GalaxyCommunication daemon (pid={})", comet.id());
                                   let _ = comet.kill();

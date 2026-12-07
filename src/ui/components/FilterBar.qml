@@ -123,9 +123,10 @@ Rectangle {
 
         // All filters moved to Top Bar or added here
 
-        // Installed Toggle
+        // Installed Toggle (hosted in Top Bar, state kept here for filter persistence)
         TheophanyButton {
             id: installedButton
+            visible: false
             checkable: true
             text: "💾"
             font.pixelSize: 18

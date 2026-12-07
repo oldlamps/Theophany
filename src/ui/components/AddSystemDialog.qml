@@ -287,6 +287,7 @@ Dialog {
 
                 pcMangohudCheck.checked = !!json.use_mangohud
                 pcWaylandCheck.checked = json.enable_wayland !== undefined ? !!json.enable_wayland : (appSettings ? !!appSettings.defaultProtonUseWayland : false)
+                pcGamemodeCheck.checked = json.enable_gamemode !== undefined ? !!json.enable_gamemode : (appSettings ? !!appSettings.defaultProtonUseGamemode : false)
                 
                 // Gamescope restore
                 pcGamescopeCheck.checked = !!json.use_gamescope
@@ -1030,6 +1031,29 @@ Dialog {
                                             }
 
                                             CheckBox {
+                                                id: pcGamemodeCheck
+                                                text: "Enable GameMode (gamemoderun)"
+                                                palette.windowText: Theme.text
+                                                font.bold: true
+                                                indicator: Rectangle {
+                                                    implicitWidth: 18; implicitHeight: 18
+                                                    x: pcGamemodeCheck.leftPadding
+                                                    y: parent.height / 2 - height / 2
+                                                    radius: 3
+                                                    border.color: pcGamemodeCheck.checked ? Theme.accent : Theme.secondaryText
+                                                    color: "transparent"
+                                                    Text {
+                                                        anchors.centerIn: parent
+                                                        text: "✓"
+                                                        color: Theme.accent
+                                                        visible: pcGamemodeCheck.checked
+                                                        font.bold: true
+                                                        font.pixelSize: 14
+                                                    }
+                                                }
+                                            }
+
+                                            CheckBox {
                                                 id: pcGamescopeCheck
                                                 text: "Enable Gamescope"
                                                 palette.windowText: Theme.text
@@ -1311,6 +1335,7 @@ Dialog {
                                         "use_gamescope": pcGamescopeCheck.checked,
                                         "use_mangohud": pcMangohudCheck.checked,
                                         "enable_wayland": pcWaylandCheck.checked,
+                                        "enable_gamemode": pcGamemodeCheck.checked,
                                         "gamescope_args": getGamescopeArgs(),
                                         "gs_state": {
                                             "w": gsWidthField.text,

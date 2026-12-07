@@ -188,4 +188,5 @@ pub struct PcConfig {
     pub cloud_save_auto_sync: Option<bool>, // pull before launch, push after exit
     pub steam_compat_mode: Option<bool>,
     pub enable_wayland: Option<bool>,
+    pub enable_gamemode: Option<bool>,
 }

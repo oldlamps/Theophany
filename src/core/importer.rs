@@ -338,6 +338,7 @@ impl BulkImporter {
                                 "use_gamescope": data.get("default_proton_use_gamescope"),
                                 "use_mangohud": data.get("default_proton_use_mangohud"),
                                 "enable_wayland": data.get("default_proton_use_wayland"),
+                                "enable_gamemode": data.get("default_proton_use_gamemode"),
                                 "gamescope_args": data.get("default_proton_gamescope_args"),
                                 "gs_state": {
                                     "w": data.get("default_proton_gamescope_w"),
@@ -386,6 +387,7 @@ impl BulkImporter {
                                     cloud_save_auto_sync: defaults.get("cloud_save_auto_sync").and_then(|v| v.as_bool()),
                                     steam_compat_mode: defaults.get("steam_compat_mode").and_then(|v| v.as_bool()).or(Some(true)),
                                     enable_wayland: defaults.get("enable_wayland").and_then(|v| v.as_bool()),
+                                    enable_gamemode: defaults.get("enable_gamemode").and_then(|v| v.as_bool()),
                                 };
                                 let _ = db.insert_pc_config(&new_config);
                             }

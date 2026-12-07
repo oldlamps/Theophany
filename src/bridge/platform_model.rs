@@ -316,6 +316,7 @@ impl PlatformListModel {
                     "use_gamescope": gs,
                     "use_mangohud": mh,
                     "enable_wayland": wayland,
+                    "enable_gamemode": crate::bridge::settings::AppSettings::get_default_gamemode(),
                     "gamescope_args": gs_args,
                     "gs_state": {
                         "w": gs_w,

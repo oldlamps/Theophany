@@ -2387,7 +2387,8 @@ Rectangle {
                     Item {
                         id: flowWrapper
                         Layout.fillWidth: true
-                        Layout.preferredHeight: (root.resourcesExpanded || (resourceContent.implicitHeight > 0 && resourceContent.implicitHeight <= 100)) ? resourceContent.implicitHeight : 100
+                        visible: root.gameResources.length > 0
+                        Layout.preferredHeight: root.gameResources.length === 0 ? 0 : ((root.resourcesExpanded || resourceContent.implicitHeight <= 100) ? resourceContent.implicitHeight : 100)
                         clip: true
                         Behavior on Layout.preferredHeight { NumberAnimation { duration: 250; easing.type: Easing.InOutQuad } }
                         

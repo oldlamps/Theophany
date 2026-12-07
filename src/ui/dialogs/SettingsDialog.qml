@@ -32,7 +32,7 @@ Dialog {
         }
     }
 
-    signal settingsApplied(int viewMode, bool showFilter, string defRegion, string themeName, string raUser, string raToken, bool raEnabled, bool showTray, bool closeToTray, bool aiEnabled, string ollamaUrl, string ollamaModel, bool detailsPreferVideo, bool ignoreTheInSort, string aiDescriptionPrompt, bool defaultIgnoreOnDelete, string activeMeta, string activeImage, string geminiKey, string openaiKey, string llmProvider, bool saveHeroicLocally, bool autoRescan, bool confirmQuit, real gridScale, bool gridTitleOverlay, bool useCustomYtdlp, string customYtdlpPath, string defaultProtonRunner, string defaultProtonPrefix, string defaultProtonWrapper, bool defaultProtonUseGamescope, bool defaultProtonUseMangohud, bool defaultProtonUseWayland, string defaultProtonGamescopeArgs, string defaultProtonGamescopeW, string defaultProtonGamescopeH, string defaultProtonGamescopeOutW, string defaultProtonGamescopeOutH, string defaultProtonGamescopeRefresh, int defaultProtonGamescopeScaling, int defaultProtonGamescopeUpscaler, bool defaultProtonGamescopeFullscreen, bool hidePlatformsSidebar, bool checkUpdates, bool useCustomLegendary, string customLegendaryPath, string defaultInstallLocation, bool useCustomNile, string customNilePath, bool useComet)
+    signal settingsApplied(int viewMode, bool showFilter, string defRegion, string themeName, string raUser, string raToken, bool raEnabled, bool showTray, bool closeToTray, bool aiEnabled, string ollamaUrl, string ollamaModel, bool detailsPreferVideo, bool ignoreTheInSort, string aiDescriptionPrompt, bool defaultIgnoreOnDelete, string activeMeta, string activeImage, string geminiKey, string openaiKey, string llmProvider, bool saveHeroicLocally, bool autoRescan, bool confirmQuit, real gridScale, bool gridTitleOverlay, bool useCustomYtdlp, string customYtdlpPath, string defaultProtonRunner, string defaultProtonPrefix, string defaultProtonWrapper, bool defaultProtonUseGamescope, bool defaultProtonUseMangohud, bool defaultProtonUseWayland, string defaultProtonGamescopeArgs, string defaultProtonGamescopeW, string defaultProtonGamescopeH, string defaultProtonGamescopeOutW, string defaultProtonGamescopeOutH, string defaultProtonGamescopeRefresh, int defaultProtonGamescopeScaling, int defaultProtonGamescopeUpscaler, bool defaultProtonGamescopeFullscreen, bool hidePlatformsSidebar, bool checkUpdates, bool useCustomLegendary, string customLegendaryPath, string defaultInstallLocation, bool useCustomNile, string customNilePath, bool useComet, bool defaultProtonUseGamemode)
 
     property int currentViewMode: 0
     property bool currentShowFilterBar: false
@@ -71,6 +71,7 @@ Dialog {
     property bool currentDefaultProtonUseGamescope: false
     property bool currentDefaultProtonUseMangohud: false
     property bool currentDefaultProtonUseWayland: false
+    property bool currentDefaultProtonUseGamemode: false
     property string currentDefaultProtonGamescopeArgs: ""
     property string currentDefaultProtonGamescopeW: ""
     property string currentDefaultProtonGamescopeH: ""
@@ -557,6 +558,7 @@ Dialog {
         protonUseGamescopeSwitch.checked = currentDefaultProtonUseGamescope
         protonUseMangohudSwitch.checked = currentDefaultProtonUseMangohud
         protonUseWaylandSwitch.checked = currentDefaultProtonUseWayland
+        protonUseGamemodeSwitch.checked = currentDefaultProtonUseGamemode
         protonGamescopeArgsField.text = currentDefaultProtonGamescopeArgs
 
         tempRaUser = currentRaUser
@@ -1643,6 +1645,16 @@ Dialog {
                                           }
                                       }
 
+                                      RowLayout { // GameMode Toggle
+                                          spacing: 12
+                                          Layout.fillWidth: true
+                                          Label { text: "Enable GameMode:"; color: Theme.text; Layout.preferredWidth: 120 }
+                                          TheophanySwitch {
+                                              id: protonUseGamemodeSwitch
+                                              checked: root.currentDefaultProtonUseGamemode
+                                          }
+                                      }
+
                                       RowLayout { // Extra Args
                                           spacing: 12
                                           Layout.fillWidth: true
@@ -1866,7 +1878,8 @@ Dialog {
                                     defaultInstallLocationField.text,
                                     customNileSwitch.checked,
                                     nilePathField.text,
-                                    useCometSwitch.checked
+                                    useCometSwitch.checked,
+                                    protonUseGamemodeSwitch.checked
                                 )
                                 root.accept()
                             }

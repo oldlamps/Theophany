@@ -90,6 +90,8 @@ struct SettingsData {
     #[serde(default)]
     pub default_proton_use_wayland: bool,
     #[serde(default)]
+    pub default_proton_use_gamemode: bool,
+    #[serde(default)]
     pub default_proton_gamescope_args: String,
     #[serde(default)]
     pub default_proton_gamescope_w: String,
@@ -185,6 +187,7 @@ impl Default for SettingsData {
             default_proton_use_gamescope: false,
             default_proton_use_mangohud: false,
             default_proton_use_wayland: false,
+            default_proton_use_gamemode: false,
             default_proton_gamescope_args: String::new(),
             default_proton_gamescope_w: String::new(),
             default_proton_gamescope_h: String::new(),
@@ -322,6 +325,7 @@ pub struct AppSettings {
     defaultProtonUseGamescope: qt_property!(bool; NOTIFY settingsChanged),
     defaultProtonUseMangohud: qt_property!(bool; NOTIFY settingsChanged),
     defaultProtonUseWayland: qt_property!(bool; NOTIFY settingsChanged),
+    defaultProtonUseGamemode: qt_property!(bool; NOTIFY settingsChanged),
     defaultProtonGamescopeArgs: qt_property!(QString; NOTIFY settingsChanged),
     defaultProtonGamescopeW: qt_property!(QString; NOTIFY settingsChanged),
     defaultProtonGamescopeH: qt_property!(QString; NOTIFY settingsChanged),
@@ -380,6 +384,15 @@ impl AppSettings {
             }
         }
         (String::new(), String::new())
+    }
+
+    pub fn get_default_gamemode() -> bool {
+        let path = crate::core::paths::get_config_dir().join("settings.json");
+        fs::read_to_string(&path)
+            .ok()
+            .and_then(|c| serde_json::from_str::<SettingsData>(&c).ok())
+            .map(|d| d.default_proton_use_gamemode)
+            .unwrap_or(false)
     }
 
     pub fn get_pc_defaults() -> (String, String, String, bool, bool, bool, String, String, String, String, String, String, i32, i32, bool) {
@@ -465,6 +478,7 @@ impl AppSettings {
             default_proton_use_gamescope: self.defaultProtonUseGamescope,
             default_proton_use_mangohud: self.defaultProtonUseMangohud,
             default_proton_use_wayland: self.defaultProtonUseWayland,
+            default_proton_use_gamemode: self.defaultProtonUseGamemode,
             default_proton_gamescope_args: self.defaultProtonGamescopeArgs.to_string(),
             default_proton_gamescope_w: self.defaultProtonGamescopeW.to_string(),
             default_proton_gamescope_h: self.defaultProtonGamescopeH.to_string(),
@@ -575,6 +589,7 @@ impl AppSettings {
                     self.defaultProtonUseGamescope = data.default_proton_use_gamescope;
                     self.defaultProtonUseMangohud = data.default_proton_use_mangohud;
                     self.defaultProtonUseWayland = data.default_proton_use_wayland;
+                    self.defaultProtonUseGamemode = data.default_proton_use_gamemode;
                     self.defaultProtonGamescopeArgs = QString::from(data.default_proton_gamescope_args);
                     self.defaultProtonGamescopeW = QString::from(data.default_proton_gamescope_w);
                     self.defaultProtonGamescopeH = QString::from(data.default_proton_gamescope_h);
@@ -706,6 +721,7 @@ impl Default for AppSettings {
             defaultProtonUseGamescope: false,
             defaultProtonUseMangohud: false,
             defaultProtonUseWayland: false,
+            defaultProtonUseGamemode: false,
             defaultProtonGamescopeArgs: Default::default(),
             defaultProtonGamescopeW: Default::default(),
             defaultProtonGamescopeH: Default::default(),
@@ -780,6 +796,7 @@ impl Default for AppSettings {
         s.defaultProtonUseGamescope = s.data.default_proton_use_gamescope;
         s.defaultProtonUseMangohud = s.data.default_proton_use_mangohud;
         s.defaultProtonUseWayland = s.data.default_proton_use_wayland;
+        s.defaultProtonUseGamemode = s.data.default_proton_use_gamemode;
         s.defaultProtonGamescopeArgs = QString::from(s.data.default_proton_gamescope_args.clone());
         s.defaultProtonGamescopeW = QString::from(s.data.default_proton_gamescope_w.clone());
         s.defaultProtonGamescopeH = QString::from(s.data.default_proton_gamescope_h.clone());
