@@ -1921,6 +1921,17 @@ impl StoreBridge {
                                 );
                                 if let Some(ref game_dir) = captured_dir {
                                     let _ = db.update_working_dir(&rom_id, game_dir);
+                                    crate::core::gog::GogDownloader::ensure_store_resource(&db, &rom_id, &slug);
+
+                                    if platform.eq_ignore_ascii_case("windows") {
+                                        let deps = crate::core::gog::GogDownloader::fetch_dependencies(&slug, &platform);
+                                        if !deps.is_empty() {
+                                            crate::core::gog::GogDownloader::save_game_dependencies(game_dir, &deps);
+                                            if let Err(e) = crate::core::gog::GogDownloader::download_redist(&deps) {
+                                                log::warn!("[GogBridge] Failed to download redistributables (continuing): {}", e);
+                                            }
+                                        }
+                                    }
                                 }
                                 if crate::core::comet::CometWrapper::is_enabled() {
                                     if let Ok(server_secs) = crate::core::comet::CometWrapper::get_server_playtime_secs(&slug) {
@@ -2093,6 +2104,7 @@ impl StoreBridge {
                         "UPDATE metadata SET is_installed = 1 WHERE rom_id = ?1",
                         [&rom_id],
                     );
+                    crate::core::gog::GogDownloader::ensure_store_resource(&db, &rom_id, &slug);
                     if crate::core::comet::CometWrapper::is_enabled() {
                         if let Ok(server_secs) = crate::core::comet::CometWrapper::get_server_playtime_secs(&slug) {
                             if server_secs > 0 {

@@ -721,6 +721,10 @@ ApplicationWindow {
         onTriggered: raBridge.poll()
     }
 
+    function openGlobalSearch(query) {
+        globalSearchDialog.show(query)
+    }
+
     GlobalSearchDialog {
         id: globalSearchDialog
         onLaunchRequested: (romId) => {
@@ -2575,6 +2579,12 @@ ApplicationWindow {
                                                 onTriggered: window.launchGame(gameId)
                                             }
                                             TheophanyMenuItem {
+                                                text: "Search in Library"
+                                                iconSource: "🔍"
+                                                visible: rootViewStack.sharedSelectedIndices.length === 1
+                                                onTriggered: window.openGlobalSearch(typeof gameTitle !== "undefined" ? gameTitle : "")
+                                            }
+                                            TheophanyMenuItem {
                                                 text: "Uninstall Game"
                                                 iconSource: "🗑️"
                                                 visible: rootViewStack.sharedSelectedIndices.length === 1
@@ -3627,6 +3637,8 @@ ApplicationWindow {
         currentCustomLegendaryPath: appSettings.customLegendaryPath
         currentUseCustomNile: appSettings.useCustomNile
         currentCustomNilePath: appSettings.customNilePath
+        currentUseCustomGogdl: appSettings.useCustomGogdl
+        currentCustomGogdlPath: appSettings.customGogdlPath
         currentUseComet: appSettings.useComet
         currentDefaultInstallLocation: appSettings.defaultInstallLocation
         platformModel: sidebar.platformModel
@@ -3634,7 +3646,7 @@ ApplicationWindow {
         availableRegions: gameModel.getRegions()
         availableScrapers: gameModel.getAvailableScrapers()
         
-        onSettingsApplied: (viewMode, showFilter, defRegion, themeName, raUser, raToken, raEnabled, showTray, closeToTray, aiEnabled, ollamaUrl, ollamaModel, detailsPreferVideo, ignoreTheInSort, aiDescriptionPrompt, defaultIgnoreOnDelete, activeMeta, activeImage, geminiKey, openaiKey, llmProvider, saveHeroicLocally, autoRescan, confirmQuit, gridScale, gridTitleOverlay, useCustomYtdlp, customYtdlpPath, defaultProtonRunner, defaultProtonPrefix, defaultProtonWrapper, defaultProtonUseGamescope, defaultProtonUseMangohud, defaultProtonUseWayland, defaultProtonGamescopeArgs, defaultProtonGamescopeW, defaultProtonGamescopeH, defaultProtonGamescopeOutW, defaultProtonGamescopeOutH, defaultProtonGamescopeRefresh, defaultProtonGamescopeScaling, defaultProtonGamescopeUpscaler, defaultProtonGamescopeFullscreen, hidePlatformsSidebar, checkUpdates, useCustomLegendary, customLegendaryPath, defaultInstallLocation, useCustomNile, customNilePath, useComet, defaultProtonUseGamemode, contextMenuStyle, showContextMenuIcons, useSystemIconFallback) => {
+        onSettingsApplied: (viewMode, showFilter, defRegion, themeName, raUser, raToken, raEnabled, showTray, closeToTray, aiEnabled, ollamaUrl, ollamaModel, detailsPreferVideo, ignoreTheInSort, aiDescriptionPrompt, defaultIgnoreOnDelete, activeMeta, activeImage, geminiKey, openaiKey, llmProvider, saveHeroicLocally, autoRescan, confirmQuit, gridScale, gridTitleOverlay, useCustomYtdlp, customYtdlpPath, defaultProtonRunner, defaultProtonPrefix, defaultProtonWrapper, defaultProtonUseGamescope, defaultProtonUseMangohud, defaultProtonUseWayland, defaultProtonGamescopeArgs, defaultProtonGamescopeW, defaultProtonGamescopeH, defaultProtonGamescopeOutW, defaultProtonGamescopeOutH, defaultProtonGamescopeRefresh, defaultProtonGamescopeScaling, defaultProtonGamescopeUpscaler, defaultProtonGamescopeFullscreen, hidePlatformsSidebar, checkUpdates, useCustomLegendary, customLegendaryPath, defaultInstallLocation, useCustomNile, customNilePath, useComet, defaultProtonUseGamemode, contextMenuStyle, showContextMenuIcons, useSystemIconFallback, useCustomGogdl, customGogdlPath) => {
              // Update Settings
              appSettings.defaultView = viewMode
              appSettings.showFilterBar = showFilter
@@ -3701,6 +3713,8 @@ ApplicationWindow {
              appSettings.customLegendaryPath = customLegendaryPath
              appSettings.useCustomNile = useCustomNile
              appSettings.customNilePath = customNilePath
+             appSettings.useCustomGogdl = useCustomGogdl
+             appSettings.customGogdlPath = customGogdlPath
              appSettings.useComet = useComet
              appSettings.defaultProtonUseGamemode = defaultProtonUseGamemode
              appSettings.defaultInstallLocation = defaultInstallLocation

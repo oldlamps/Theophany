@@ -663,6 +663,12 @@ FocusScope {
                                 onTriggered: window.launchGame(gameId)
                             }
                             TheophanyMenuItem {
+                                text: "Search in Library"
+                                iconSource: "🔍"
+                                visible: rootRoot.selectedIndices.length === 1
+                                onTriggered: window.openGlobalSearch(typeof gameTitle !== "undefined" ? gameTitle : "")
+                            }
+                            TheophanyMenuItem {
                                 text: "Uninstall Game"
                                 iconSource: "🗑️"
                                 visible: rootRoot.selectedIndices.length === 1

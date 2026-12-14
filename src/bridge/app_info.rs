@@ -23,7 +23,7 @@ pub struct AppInfo {
     checkYtdlp: qt_method!(fn(&self, custom_path: String) -> String),
     checkLegendary: qt_method!(fn(&self, custom_path: String) -> String),
     downloadLegendary: qt_method!(fn(&self)),
-    checkGogdl: qt_method!(fn(&self) -> String),
+    checkGogdl: qt_method!(fn(&self, custom_path: String) -> String),
     downloadGogdl: qt_method!(fn(&self)),
     checkComet: qt_method!(fn(&self) -> String),
     downloadComet: qt_method!(fn(&self)),
@@ -112,8 +112,14 @@ impl AppInfo {
         }
     }
 
-    fn checkGogdl(&self) -> String {
-        Self::check_tool_version("gogdl", crate::core::gog::GogDownloader::find_binary())
+    fn checkGogdl(&self, custom_path: String) -> String {
+        let resolved = if !custom_path.trim().is_empty() {
+            let p = std::path::PathBuf::from(custom_path.trim());
+            if p.exists() { Some(p) } else { None }
+        } else {
+            crate::core::gog::GogDownloader::find_binary()
+        };
+        Self::check_tool_version("gogdl", resolved)
     }
 
     fn checkComet(&self) -> String {

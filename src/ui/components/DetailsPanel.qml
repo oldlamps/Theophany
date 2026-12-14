@@ -37,6 +37,15 @@ Rectangle {
     property bool showNotification: false
     property string cloudSaveSyncText: ""
     property bool cloudSaveSyncError: false
+    property string redistSetupText: ""
+    property bool redistSetupActive: false
+
+    Timer {
+        id: redistStatusClearTimer
+        interval: 3000
+        repeat: false
+        onTriggered: root.redistSetupText = ""
+    }
 
     Timer {
         id: cloudSaveStatusClearTimer
@@ -271,6 +280,17 @@ Rectangle {
                 cloudSaveStatusClearTimer.restart()
             }
         }
+        function onRedistSetupStatus(romId, active, message) {
+            if (String(root.gameId) === String(romId)) {
+                root.redistSetupActive = active
+                root.redistSetupText = message
+                if (active) {
+                    redistStatusClearTimer.stop()
+                } else {
+                    redistStatusClearTimer.restart()
+                }
+            }
+        }
 
         function onGameDataChanged(romId) {
 
@@ -299,6 +319,8 @@ Rectangle {
         stopVideo()
         cloudSaveStatusClearTimer.stop()
         root.cloudSaveSyncText = ""
+        root.redistSetupText = ""
+        root.redistSetupActive = false
         root.cloudSaveSyncError = false
         root.videoList = []
         root.gameReviews = []
@@ -2074,6 +2096,29 @@ Rectangle {
             font.pixelSize: 11
             elide: Text.ElideRight
             Layout.fillWidth: true
+        }
+
+        RowLayout {
+            visible: root.redistSetupText !== ""
+            Layout.fillWidth: true
+            spacing: 6
+
+            TheophanySpinner {
+                visible: root.redistSetupActive
+                running: root.redistSetupActive
+                size: 14
+                Layout.preferredWidth: 14
+                Layout.preferredHeight: 14
+                Layout.alignment: Qt.AlignVCenter
+            }
+
+            Text {
+                text: root.redistSetupText
+                color: Theme.accent
+                font.pixelSize: 11
+                elide: Text.ElideRight
+                Layout.fillWidth: true
+            }
         }
             } // end metadataInner
         } // end metadata wrapper

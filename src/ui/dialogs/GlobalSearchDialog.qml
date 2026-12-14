@@ -60,11 +60,18 @@ Dialog {
         root.close()
     }
     
-    function show() {
-        searchInput.text = ""
+    function show(initialQuery) {
+        var q = (initialQuery !== undefined && initialQuery !== null) ? String(initialQuery).trim() : ""
+        searchInput.text = q
         root.searchResults = []
         root.open()
+        if (q.length >= 2) {
+            performSearch(q)
+        }
         searchInput.forceActiveFocus()
+        if (q.length > 0) {
+            searchInput.selectAll()
+        }
     }
     
     function performSearch(text) {

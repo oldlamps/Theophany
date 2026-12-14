@@ -121,6 +121,10 @@ enum AsyncResponse {
 
     // EOS Overlay
     EosOverlayEnabled(String, bool),
+
+    // First-time GOG Redistributable Setup
+    RedistSetupProgress(String, String),
+    RedistSetupFinished(String),
 }
 
 #[derive(QObject, Default)]
@@ -351,6 +355,7 @@ pub struct GameListModel {
     platformTypesChanged: qt_signal!(),
     cloudSaveSyncStarted: qt_signal!(rom_id: String, message: String),
     cloudSaveSyncFinished: qt_signal!(rom_id: String, success: bool, message: String),
+    redistSetupStatus: qt_signal!(rom_id: String, active: bool, message: String),
     filterOptionsChanged: qt_signal!(),
 }
 
@@ -2989,6 +2994,10 @@ impl GameListModel {
 
     #[allow(non_snake_case)]
     fn launchGame(&mut self, rom_id: String) {
+        self.launch_game_internal(rom_id, false);
+    }
+
+    fn launch_game_internal(&mut self, rom_id: String, skip_gog_prelaunch: bool) {
         log::debug!("Requesting launch for ROM: {}", rom_id);
         let path_str = self.db_path.borrow().clone();
         
@@ -3306,33 +3315,121 @@ impl GameListModel {
                      }
                  }
 
-                 // ── GOG Cloud Save: Pull before launch (blocking) ─────────────────
-                 if rom_id_clone.starts_with("gog-") && cloud_saves_enabled && cloud_save_auto_sync {
-                     use crate::core::gog::{GogDownloader, GogSyncDirection};
-                     let game_id = rom_id_clone.strip_prefix("gog-").unwrap();
-                     let gog_platform = if rom_path.to_lowercase().ends_with(".sh") { "linux" } else { "windows" };
-                     let gog_game_dir = working_dir.clone().or_else(|| {
-                         std::path::Path::new(&rom_path)
-                             .parent()
-                             .map(|p| p.to_string_lossy().to_string())
-                     });
-                     log::debug!("[cloud-save] GOG Pulling saves before launch for {}", game_id);
-                     self.cloudSaveSyncStarted(rom_id_clone.clone().into(), "Checking / downloading cloud saves...".into());
-                     match GogDownloader::sync_saves(
-                         game_id,
-                         cloud_wine_prefix_opt.as_deref(),
-                         gog_game_dir.as_deref(),
-                         gog_platform,
-                         GogSyncDirection::Pull,
-                         false,
-                     ) {
-                         Ok(msg) => {
-                             log::debug!("[cloud-save] GOG Pull complete for {}: {}", game_id, msg);
-                             self.cloudSaveSyncFinished(rom_id_clone.clone().into(), true, format!("Cloud saves: {}", msg).into());
-                         }
-                         Err(e) => {
-                             log::warn!("[cloud-save] GOG Pull failed (launching anyway): {}", e);
-                             self.cloudSaveSyncFinished(rom_id_clone.clone().into(), false, format!("Cloud pull failed: {}", e).into());
+                 // ── GOG Pre-Launch Setup (Background Thread: Cloud Saves, .script, Redist, Comet) ──
+                 let is_gog = rom_id_clone.starts_with("gog-");
+                 let is_gog_windows = is_gog && !rom_path.to_lowercase().ends_with(".sh");
+                 let comet_enabled_for_gog = is_gog && crate::core::comet::CometWrapper::is_enabled();
+
+                 if !skip_gog_prelaunch && is_gog {
+                     let needs_cloud_pull = cloud_saves_enabled && cloud_save_auto_sync;
+                     let needs_win_setup = is_gog_windows && cloud_wine_prefix_opt.is_some();
+
+                     if needs_cloud_pull || needs_win_setup {
+                         if let Some(tx) = self.tx.borrow().as_ref().cloned() {
+                             let initial_msg = if needs_cloud_pull {
+                                 "Syncing cloud saves & preparing prefix..."
+                             } else {
+                                 "Preparing game environment..."
+                             };
+                             self.redistSetupStatus(rom_id_clone.clone().into(), true, initial_msg.into());
+
+                             let rom_id_bg = rom_id_clone.clone();
+                             let game_id_bg = rom_id_clone.strip_prefix("gog-").unwrap_or("").to_string();
+                             let rom_path_bg = rom_path.clone();
+                             let working_dir_bg = working_dir.clone();
+                             let prefix_bg = cloud_wine_prefix_opt.clone();
+                             let runner_bg = proton_runner_opt.clone();
+
+                             std::thread::spawn(move || {
+                                 let gog_game_dir = working_dir_bg.or_else(|| {
+                                     std::path::Path::new(&rom_path_bg)
+                                         .parent()
+                                         .map(|p| p.to_string_lossy().to_string())
+                                 });
+
+                                 if needs_cloud_pull {
+                                     use crate::core::gog::{GogDownloader, GogSyncDirection};
+                                     let gog_platform = if rom_path_bg.to_lowercase().ends_with(".sh") { "linux" } else { "windows" };
+                                     let _ = tx.send(AsyncResponse::CloudSaveSyncStarted(
+                                         rom_id_bg.clone(),
+                                         "Checking / downloading cloud saves...".to_string(),
+                                     ));
+                                     match GogDownloader::sync_saves(
+                                         &game_id_bg,
+                                         prefix_bg.as_deref(),
+                                         gog_game_dir.as_deref(),
+                                         gog_platform,
+                                         GogSyncDirection::Pull,
+                                         false,
+                                     ) {
+                                         Ok(msg) => {
+                                             let _ = tx.send(AsyncResponse::CloudSaveSyncFinished(
+                                                 rom_id_bg.clone(),
+                                                 true,
+                                                 format!("Cloud saves: {}", msg),
+                                             ));
+                                         }
+                                         Err(e) => {
+                                             log::warn!("[cloud-save] GOG Pull failed (launching anyway): {}", e);
+                                             let _ = tx.send(AsyncResponse::CloudSaveSyncFinished(
+                                                 rom_id_bg.clone(),
+                                                 false,
+                                                 format!("Cloud pull failed: {}", e),
+                                             ));
+                                         }
+                                     }
+                                 }
+
+                                 if needs_win_setup {
+                                     if let Some(ref pfx) = prefix_bg {
+                                         let _ = tx.send(AsyncResponse::RedistSetupProgress(
+                                             rom_id_bg.clone(),
+                                             "Configuring Wine prefix & registry...".to_string(),
+                                         ));
+                                         if let Err(e) = crate::core::gog::GogDownloader::ensure_script_registry_setup(
+                                             &game_id_bg,
+                                             gog_game_dir.as_deref(),
+                                             pfx,
+                                             runner_bg.as_deref(),
+                                         ) {
+                                             log::warn!("[GOG] Script registry setup failed (launching anyway): {}", e);
+                                         }
+
+                                         let tx_prog = tx.clone();
+                                         let rom_id_prog = rom_id_bg.clone();
+                                         if let Err(e) = crate::core::gog::GogDownloader::ensure_redist_setup(
+                                             &game_id_bg,
+                                             gog_game_dir.as_deref(),
+                                             pfx,
+                                             runner_bg.as_deref(),
+                                             |msg| {
+                                                 let _ = tx_prog.send(AsyncResponse::RedistSetupProgress(
+                                                     rom_id_prog.clone(),
+                                                     msg.to_string(),
+                                                 ));
+                                             },
+                                         ) {
+                                             log::warn!("[GOG] Redist setup failed (launching anyway): {}", e);
+                                         }
+
+                                         if comet_enabled_for_gog {
+                                             let _ = tx.send(AsyncResponse::RedistSetupProgress(
+                                                 rom_id_bg.clone(),
+                                                 "Configuring GOG Galaxy service (Comet)...".to_string(),
+                                             ));
+                                             if let Err(e) = crate::core::comet::CometWrapper::ensure_prefix_setup(
+                                                 pfx,
+                                                 runner_bg.as_deref(),
+                                             ) {
+                                                 log::warn!("[Comet] Prefix setup failed (launching anyway): {}", e);
+                                             }
+                                         }
+                                     }
+                                 }
+
+                                 let _ = tx.send(AsyncResponse::RedistSetupFinished(rom_id_bg));
+                             });
+                             return;
                          }
                      }
                  }
@@ -3344,37 +3441,9 @@ impl GameListModel {
                      eos_overlay_enabled = crate::core::legendary::LegendaryWrapper::is_eos_overlay_enabled(prefix.as_deref());
                  }
 
-                  // ── GOG .script Registry Setup (e.g. Fallout 3 Installed Path) ───
-                  if rom_id_clone.starts_with("gog-") && !rom_path.to_lowercase().ends_with(".sh") {
-                      if let Some(ref pfx) = cloud_wine_prefix_opt {
-                          let game_id = rom_id_clone.strip_prefix("gog-").unwrap_or("");
-                          let gog_game_dir = working_dir.clone().or_else(|| {
-                              std::path::Path::new(&rom_path)
-                                  .parent()
-                                  .map(|p| p.to_string_lossy().to_string())
-                          });
-                          if let Err(e) = crate::core::gog::GogDownloader::ensure_script_registry_setup(
-                              game_id,
-                              gog_game_dir.as_deref(),
-                              pfx,
-                              proton_runner_opt.as_deref(),
-                          ) {
-                              log::warn!("[GOG] Script registry setup failed (launching anyway): {}", e);
-                          }
-                      }
-                  }
-
-                  // ── GOG Galaxy Service (Comet): Prefix setup & daemon spawn ──────
+                  // ── GOG Galaxy Service (Comet): Daemon spawn & presence ──────
                   let mut comet_child: Option<std::process::Child> = None;
-                  let comet_enabled_for_gog = rom_id_clone.starts_with("gog-") && crate::core::comet::CometWrapper::is_enabled();
                   if comet_enabled_for_gog {
-                      if !rom_path.to_lowercase().ends_with(".sh") {
-                          if let Some(ref pfx) = cloud_wine_prefix_opt {
-                              if let Err(e) = crate::core::comet::CometWrapper::ensure_prefix_setup(pfx, proton_runner_opt.as_deref()) {
-                                  log::warn!("[Comet] Prefix setup failed (launching anyway): {}", e);
-                              }
-                          }
-                      }
                       match crate::core::comet::CometWrapper::spawn() {
                           Ok(c) => {
                               log::info!("[Comet] Spawned GalaxyCommunication daemon (pid={})", c.id());
@@ -5584,6 +5653,13 @@ impl GameListModel {
                 }
                 AsyncResponse::EosOverlayEnabled(rom_id, enabled) => {
                     self.eosOverlayEnabledResult(rom_id.into(), enabled);
+                }
+                AsyncResponse::RedistSetupProgress(rom_id, msg) => {
+                    self.redistSetupStatus(rom_id.into(), true, msg.into());
+                }
+                AsyncResponse::RedistSetupFinished(rom_id) => {
+                    self.redistSetupStatus(rom_id.clone().into(), false, "Launching game...".into());
+                    self.launch_game_internal(rom_id, true);
                 }
             }
         }

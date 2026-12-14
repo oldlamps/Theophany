@@ -30,6 +30,24 @@ Dialog {
     property string installSizeStr: ""
     property double windowsSizeBytes: 0
     property double linuxSizeBytes: 0
+    property string windowsFolderName: ""
+    property string linuxFolderName: ""
+    property string currentFolderName: ""
+    property var windowsDlcs: []
+    property var linuxDlcs: []
+    property var currentDlcs: []
+    readonly property bool isWindowsSelected: (platformCombo.currentValue !== "linux")
+
+    function rebuildPlatformOptions() {
+        osPlatformModel.clear();
+        if (windowsSizeBytes > 0 || linuxSizeBytes <= 0) {
+            osPlatformModel.append({ "name": "Windows (Galaxy)", "value": "windows" });
+        }
+        if (linuxSizeBytes > 0) {
+            osPlatformModel.append({ "name": "Linux (Galaxy)", "value": "linux" });
+        }
+        platformCombo.currentIndex = 0;
+    }
 
     function formatBytes(bytes) {
         if (isNaN(bytes) || bytes <= 0) return "Unknown";
@@ -41,12 +59,24 @@ Dialog {
     }
 
     function updateDisplayedSize() {
-        var isLinux = (platformCombo.currentIndex === 1);
+        var isLinux = !root.isWindowsSelected;
         var bytes = isLinux ? linuxSizeBytes : windowsSizeBytes;
         if (bytes <= 0) {
             bytes = isLinux ? windowsSizeBytes : linuxSizeBytes;
         }
         installSizeStr = formatBytes(bytes);
+
+        var folder = isLinux ? linuxFolderName : windowsFolderName;
+        if (!folder) {
+            folder = isLinux ? windowsFolderName : linuxFolderName;
+        }
+        currentFolderName = folder || "";
+
+        var dlcs = isLinux ? linuxDlcs : windowsDlcs;
+        if (!dlcs || dlcs.length === 0) {
+            dlcs = isLinux ? windowsDlcs : linuxDlcs;
+        }
+        currentDlcs = dlcs || [];
     }
 
     function getDefaultSubfolder() {
@@ -87,7 +117,7 @@ Dialog {
 
     modal: true
     width: 620
-    height: contentItem.implicitHeight + headerRect.height
+    height: contentItem.implicitHeight
     x: (parent.width - width) / 2
     y: (parent.height - height) / 2
     standardButtons: Dialog.NoButton
@@ -99,6 +129,13 @@ Dialog {
         installSizeStr = ""
         windowsSizeBytes = 0
         linuxSizeBytes = 0
+        windowsFolderName = ""
+        linuxFolderName = ""
+        currentFolderName = ""
+        windowsDlcs = []
+        linuxDlcs = []
+        currentDlcs = []
+        rebuildPlatformOptions()
         var safeTitle = getDefaultSubfolder()
         installPathInput.text = defaultInstallDir
         prefixInput.text = defaultPrefixDir.replace(/\/default$/, "/") + (safeTitle || root.slug)
@@ -155,13 +192,23 @@ Dialog {
                 if (info.windows_size !== undefined || info.linux_size !== undefined) {
                     windowsSizeBytes = Number(info.windows_size) || 0;
                     linuxSizeBytes = Number(info.linux_size) || 0;
+                    windowsFolderName = info.windows_folder || info.folder_name || "";
+                    linuxFolderName = info.linux_folder || info.folder_name || "";
+                    windowsDlcs = info.windows_dlcs || info.dlcs || [];
+                    linuxDlcs = info.linux_dlcs || [];
+                    rebuildPlatformOptions();
                     updateDisplayedSize();
                     return;
                 }
                 if (info.size !== undefined) {
                     var sz = Number(info.size) || 0;
                     windowsSizeBytes = sz;
-                    linuxSizeBytes = sz;
+                    linuxSizeBytes = 0;
+                    windowsFolderName = info.folder_name || "";
+                    linuxFolderName = "";
+                    windowsDlcs = info.dlcs || [];
+                    linuxDlcs = [];
+                    rebuildPlatformOptions();
                     updateDisplayedSize();
                     return;
                 }
@@ -181,37 +228,10 @@ Dialog {
         }
     }
 
-    // ── Header ───────────────────────────────────────────────────────────────
-    Rectangle {
-        id: headerRect
-        width: parent.width
-        height: 60
-        color: "transparent"
-
-        Label {
-            anchors.centerIn: parent
-            text: "INSTALL GOG GAME"
-            font.bold: true
-            font.pixelSize: 16
-            font.letterSpacing: 1
-            color: Theme.accent
-        }
-
-        Rectangle {
-            anchors.bottom: parent.bottom
-            width: parent.width - 60
-            anchors.horizontalCenter: parent.horizontalCenter
-            height: 1
-            color: Theme.border
-            opacity: 0.2
-        }
-    }
-
     ListModel { id: osPlatformModel }
     ListModel { id: protonVersionsModel }
     Component.onCompleted: {
-        osPlatformModel.append({ "name": "Windows (Galaxy)",  "value": "windows" })
-        osPlatformModel.append({ "name": "Linux (Galaxy)",    "value": "linux"   })
+        rebuildPlatformOptions()
         
         protonVersionsModel.clear()
         protonVersionsModel.append({ "name": "Default (umu-run choice)", "path": "" })
@@ -255,7 +275,33 @@ Dialog {
             id: mainLayout
             anchors.fill: parent
             anchors.margins: 20
-            spacing: 20
+            spacing: 16
+
+            // Header inside mainLayout so it never overlaps content
+            Rectangle {
+                id: headerRect
+                Layout.fillWidth: true
+                Layout.preferredHeight: 44
+                color: "transparent"
+
+                Label {
+                    anchors.centerIn: parent
+                    text: "INSTALL GOG GAME"
+                    font.bold: true
+                    font.pixelSize: 16
+                    font.letterSpacing: 1
+                    color: Theme.accent
+                }
+
+                Rectangle {
+                    anchors.bottom: parent.bottom
+                    width: parent.width - 20
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    height: 1
+                    color: Theme.border
+                    opacity: 0.2
+                }
+            }
 
             // Title block
             ColumnLayout {
@@ -390,6 +436,25 @@ Dialog {
                         onClicked: installPathDialog.open()
                     }
 
+                    // Final resolved install path preview
+                    Label {
+                        text: "Final Path"
+                        color: Theme.secondaryText
+                        font.bold: true
+                        font.pixelSize: 11
+                        Layout.alignment: Qt.AlignVCenter
+                    }
+                    Label {
+                        Layout.columnSpan: 2
+                        Layout.fillWidth: true
+                        text: root.loading
+                            ? "Resolving..."
+                            : combineBaseAndSubfolder(installPathInput.text || defaultInstallDir, root.currentFolderName || getDefaultSubfolder())
+                        color: Theme.secondaryText
+                        font.pixelSize: 11
+                        elide: Text.ElideMiddle
+                    }
+
                     // Platform
                     Label {
                         text: "Platform"
@@ -405,6 +470,7 @@ Dialog {
                         model: osPlatformModel
                         textRole: "name"
                         valueRole: "value"
+                        enabled: osPlatformModel.count > 1
                         onCurrentIndexChanged: if (!root.loading) root.updateDisplayedSize()
                     }
 
@@ -415,7 +481,7 @@ Dialog {
                         font.bold: true
                         font.pixelSize: 11
                         Layout.alignment: Qt.AlignVCenter
-                        visible: platformCombo.currentIndex === 0
+                        visible: root.isWindowsSelected
                     }
                     TheophanyComboBox {
                         id: runnerCombo
@@ -424,7 +490,7 @@ Dialog {
                         model: protonVersionsModel
                         textRole: "name"
                         valueRole: "path"
-                        visible: platformCombo.currentIndex === 0
+                        visible: root.isWindowsSelected
                     }
 
                     // Wine Prefix (only relevant for Windows builds)
@@ -434,26 +500,74 @@ Dialog {
                         font.bold: true
                         font.pixelSize: 11
                         Layout.alignment: Qt.AlignVCenter
-                        visible: platformCombo.currentIndex === 0   // Windows only
+                        visible: root.isWindowsSelected   // Windows only
                     }
                     TheophanyTextField {
                         id: prefixInput
                         placeholderText: "~/Games/theophany/<game>"
                         Layout.fillWidth: true
-                        visible: platformCombo.currentIndex === 0
+                        visible: root.isWindowsSelected
                     }
                     TheophanyButton {
                         text: "Browse"
                         Layout.preferredHeight: 38
                         onClicked: prefixPathDialog.open()
-                        visible: platformCombo.currentIndex === 0
+                        visible: root.isWindowsSelected
                     }
                 }
 
                 TheophanyCheckBox {
                     id: noDepsCheck
-                    text: "Skip DLCs (--skip-dlcs)"
+                    text: root.currentDlcs.length > 0
+                          ? ("Skip DLCs (" + root.currentDlcs.length + " included by default)")
+                          : "Skip DLCs (--skip-dlcs)"
                     checked: false
+                }
+
+                Rectangle {
+                    visible: root.currentDlcs.length > 0
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: Math.min(96, dlcColumn.implicitHeight + 16)
+                    radius: 8
+                    color: Theme.background
+                    border.color: Theme.border
+                    border.width: 1
+                    opacity: noDepsCheck.checked ? 0.45 : 1.0
+                    clip: true
+
+                    Flickable {
+                        anchors.fill: parent
+                        anchors.margins: 8
+                        contentHeight: dlcColumn.implicitHeight
+                        clip: true
+
+                        ColumnLayout {
+                            id: dlcColumn
+                            width: parent.width
+                            spacing: 4
+
+                            Repeater {
+                                model: root.currentDlcs
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 8
+                                    Text {
+                                        text: "• " + (modelData.title || modelData.id || "DLC")
+                                        color: Theme.text
+                                        font.pixelSize: 11
+                                        elide: Text.ElideRight
+                                        Layout.fillWidth: true
+                                    }
+                                    Text {
+                                        text: (modelData.size && modelData.size > 0) ? root.formatBytes(modelData.size) : ""
+                                        color: Theme.secondaryText
+                                        font.pixelSize: 11
+                                        visible: text !== ""
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -478,7 +592,7 @@ Dialog {
                     enabled: !root.isInstalling
                     onClicked: {
                         // Save prefix and runner to pc_config for this ROM if Windows
-                        if (platformCombo.currentIndex === 0) {
+                        if (root.isWindowsSelected) {
                             var runner = runnerCombo.currentValue;
                             if (runner === undefined) runner = "";
                             var prefix = prefixInput.text.trim()
@@ -505,7 +619,7 @@ Dialog {
                         var platform = osPlatformModel.get(platformCombo.currentIndex).value
 
                         // Save prefix and runner to pc_config for this ROM if Windows
-                        if (platformCombo.currentIndex === 0) {
+                        if (root.isWindowsSelected) {
                             var runner = runnerCombo.currentValue;
                             if (runner === undefined) runner = "";
                             var prefix = prefixInput.text.trim()

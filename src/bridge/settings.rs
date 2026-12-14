@@ -136,6 +136,10 @@ struct SettingsData {
     #[serde(default)]
     pub custom_nile_path: String,
     #[serde(default)]
+    pub use_custom_gogdl: bool,
+    #[serde(default)]
+    pub custom_gogdl_path: String,
+    #[serde(default)]
     pub use_comet: bool,
     #[serde(default = "default_install_location")]
     pub default_install_location: String,
@@ -216,6 +220,8 @@ impl Default for SettingsData {
             custom_legendary_path: String::new(),
             use_custom_nile: false,
             custom_nile_path: String::new(),
+            use_custom_gogdl: false,
+            custom_gogdl_path: String::new(),
             use_comet: false,
             default_install_location: default_install_location(),
             grid_title_overlay: true,
@@ -362,6 +368,8 @@ pub struct AppSettings {
     customLegendaryPath: qt_property!(QString; NOTIFY settingsChanged),
     useCustomNile: qt_property!(bool; NOTIFY settingsChanged),
     customNilePath: qt_property!(QString; NOTIFY settingsChanged),
+    useCustomGogdl: qt_property!(bool; NOTIFY settingsChanged),
+    customGogdlPath: qt_property!(QString; NOTIFY settingsChanged),
     useComet: qt_property!(bool; NOTIFY settingsChanged),
     defaultInstallLocation: qt_property!(QString; NOTIFY settingsChanged),
     closeToTrayChanged: qt_signal!(),
@@ -514,6 +522,8 @@ impl AppSettings {
             custom_legendary_path: self.customLegendaryPath.to_string(),
             use_custom_nile: self.useCustomNile,
             custom_nile_path: self.customNilePath.to_string(),
+            use_custom_gogdl: self.useCustomGogdl,
+            custom_gogdl_path: self.customGogdlPath.to_string(),
             use_comet: self.useComet,
             default_install_location: self.defaultInstallLocation.to_string(),
             grid_title_overlay: self.gridTitleOverlay,
@@ -628,6 +638,8 @@ impl AppSettings {
                     self.customLegendaryPath = QString::from(data.custom_legendary_path);
                     self.useCustomNile = data.use_custom_nile;
                     self.customNilePath = QString::from(data.custom_nile_path);
+                    self.useCustomGogdl = data.use_custom_gogdl;
+                    self.customGogdlPath = QString::from(data.custom_gogdl_path);
                     self.useComet = data.use_comet;
                     self.defaultInstallLocation = QString::from(if data.default_install_location.is_empty() { default_install_location() } else { data.default_install_location });
                     self.gridTitleOverlay = data.grid_title_overlay;
@@ -756,6 +768,8 @@ impl Default for AppSettings {
             customLegendaryPath: Default::default(),
             useCustomNile: false,
             customNilePath: Default::default(),
+            useCustomGogdl: false,
+            customGogdlPath: Default::default(),
             useComet: false,
             defaultInstallLocation: QString::from(default_install_location()),
             gridTitleOverlay: true,
@@ -841,6 +855,8 @@ impl Default for AppSettings {
         s.customLegendaryPath = QString::from(s.data.custom_legendary_path.clone());
         s.useCustomNile = s.data.use_custom_nile;
         s.customNilePath = QString::from(s.data.custom_nile_path.clone());
+        s.useCustomGogdl = s.data.use_custom_gogdl;
+        s.customGogdlPath = QString::from(s.data.custom_gogdl_path.clone());
         s.useComet = s.data.use_comet;
         s.defaultInstallLocation = QString::from(s.data.default_install_location.clone());
         s.gridTitleOverlay = s.data.grid_title_overlay;

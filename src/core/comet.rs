@@ -347,7 +347,7 @@ impl CometWrapper {
     }
 
     /// Resolves a GOG game's `clientId` from local `goggame-<id>.info`, cache, or GOG's build metadata.
-    fn resolve_client_id(game_id: &str, game_dir: Option<&str>) -> Option<String> {
+    pub fn resolve_client_id(game_id: &str, game_dir: Option<&str>) -> Option<String> {
         if let Some(cid) = GogDownloader::read_client_id_from_dir(game_id, game_dir) {
             return Some(cid);
         }

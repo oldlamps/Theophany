@@ -71,6 +71,20 @@ impl GogDownloader {
             return None;
         }
 
+        let path = crate::core::paths::get_config_dir().join("settings.json");
+        if let Ok(content) = std::fs::read_to_string(&path) {
+            if let Ok(data) = serde_json::from_str::<serde_json::Value>(&content) {
+                if data["use_custom_gogdl"].as_bool().unwrap_or(false) {
+                    if let Some(custom_path) = data["custom_gogdl_path"].as_str() {
+                        let p = PathBuf::from(custom_path);
+                        if !custom_path.is_empty() && p.exists() {
+                            return Some(p);
+                        }
+                    }
+                }
+            }
+        }
+
         let internal = crate::core::paths::get_tools_dir().join("gogdl");
         if internal.exists() {
             return Some(internal);
@@ -453,19 +467,29 @@ impl GogDownloader {
         let binary = Self::find_binary()
             .ok_or_else(|| anyhow::anyhow!("gogdl binary not found"))?;
 
-        let windows_size = Self::query_platform_size(&binary, game_id, "windows").unwrap_or(0);
-        let linux_size = Self::query_platform_size(&binary, game_id, "linux").unwrap_or(0);
+        let (windows_size, windows_folder, windows_dlcs) =
+            Self::query_platform_info(&binary, game_id, "windows").unwrap_or((0, String::new(), Vec::new()));
+        let (linux_size, linux_folder, linux_dlcs) =
+            Self::query_platform_info(&binary, game_id, "linux").unwrap_or((0, String::new(), Vec::new()));
 
         let primary_size = if windows_size > 0 { windows_size } else { linux_size };
+        let primary_folder = if !windows_folder.is_empty() { windows_folder.clone() } else { linux_folder.clone() };
+        let primary_dlcs = if !windows_dlcs.is_empty() { windows_dlcs.clone() } else { linux_dlcs.clone() };
         Ok(serde_json::json!({
             "windows_size": windows_size,
             "linux_size": linux_size,
             "size": primary_size,
+            "windows_folder": windows_folder,
+            "linux_folder": linux_folder,
+            "folder_name": primary_folder,
+            "windows_dlcs": windows_dlcs,
+            "linux_dlcs": linux_dlcs,
+            "dlcs": primary_dlcs,
         })
         .to_string())
     }
 
-    fn query_platform_size(binary: &Path, game_id: &str, platform: &str) -> anyhow::Result<u64> {
+    fn query_platform_info(binary: &Path, game_id: &str, platform: &str) -> anyhow::Result<(u64, String, Vec<serde_json::Value>)> {
         let output = Self::build_command(binary)
             .arg("info")
             .arg(game_id)
@@ -474,16 +498,198 @@ impl GogDownloader {
             .output()?;
 
         if !output.status.success() {
-            return Ok(0);
+            return Ok((0, String::new(), Vec::new()));
         }
 
         let raw = String::from_utf8_lossy(&output.stdout);
         let json_start = match raw.find('{') {
             Some(idx) => idx,
-            None => return Ok(0),
+            None => return Ok((0, String::new(), Vec::new())),
         };
         let json: serde_json::Value = serde_json::from_str(&raw[json_start..])?;
-        Ok(Self::extract_gogdl_info_size(&json))
+        let size = Self::extract_gogdl_info_size(&json);
+        let folder_name = json
+            .get("folder_name")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_string();
+
+        let dlcs = json
+            .get("dlcs")
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|item| {
+                        let id = item
+                            .get("id")
+                            .and_then(|v| v.as_str().map(String::from).or_else(|| v.as_u64().map(|n| n.to_string())))
+                            .unwrap_or_default();
+                        let title = item
+                            .get("title")
+                            .and_then(|v| v.as_str())
+                            .map(|s| s.trim().to_string())
+                            .filter(|s| !s.is_empty())
+                            .unwrap_or_else(|| id.clone());
+                        if title.is_empty() {
+                            return None;
+                        }
+                        let dlc_size = Self::extract_gogdl_info_size(item);
+                        Some(serde_json::json!({
+                            "id": id,
+                            "title": title,
+                            "size": dlc_size,
+                        }))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        Ok((size, folder_name, dlcs))
+    }
+
+    pub fn get_redist_dir() -> PathBuf {
+        crate::core::paths::get_data_dir().join("redist").join("gog")
+    }
+
+    /// Queries `gogdl info` for dependency IDs (e.g. `MSVC2015`, `DirectX`) for a game.
+    pub fn fetch_dependencies(game_id: &str, platform: &str) -> Vec<String> {
+        let Some(binary) = Self::find_binary() else {
+            return Vec::new();
+        };
+        let Ok(output) = Self::build_command(&binary)
+            .arg("info")
+            .arg(game_id)
+            .arg("--platform")
+            .arg(platform)
+            .output()
+        else {
+            return Vec::new();
+        };
+        if !output.status.success() {
+            return Vec::new();
+        }
+        let raw = String::from_utf8_lossy(&output.stdout);
+        let Some(json_start) = raw.find('{') else {
+            return Vec::new();
+        };
+        let Ok(json) = serde_json::from_str::<serde_json::Value>(&raw[json_start..]) else {
+            return Vec::new();
+        };
+        json.get("dependencies")
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|d| d.as_str().map(|s| s.trim().to_string()))
+                    .filter(|s| !s.is_empty())
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// Downloads GOG Galaxy redistributables into Theophany's shared redist cache via `gogdl redist`.
+    pub fn download_redist(dep_ids: &[String]) -> anyhow::Result<()> {
+        if dep_ids.is_empty() {
+            return Ok(());
+        }
+        let binary = Self::find_binary()
+            .ok_or_else(|| anyhow::anyhow!("gogdl binary not found"))?;
+        let redist_dir = Self::get_redist_dir();
+        std::fs::create_dir_all(&redist_dir)?;
+
+        let ids_arg = dep_ids.join(",");
+        log::info!("[GOG] Downloading redistributables [{}] to {:?}", ids_arg, redist_dir);
+        let output = Self::build_command(&binary)
+            .arg("redist")
+            .arg("--ids")
+            .arg(&ids_arg)
+            .arg("--path")
+            .arg(&redist_dir)
+            .output()?;
+
+        if !output.status.success() {
+            let err = String::from_utf8_lossy(&output.stderr);
+            return Err(anyhow::anyhow!("gogdl redist exited with {}: {}", output.status, err.trim()));
+        }
+        Ok(())
+    }
+
+    pub fn save_game_dependencies(game_dir: &str, dep_ids: &[String]) {
+        if dep_ids.is_empty() {
+            return;
+        }
+        let path = Path::new(game_dir).join(".theophany_gog_deps.json");
+        if let Ok(json) = serde_json::to_string(dep_ids) {
+            let _ = std::fs::write(path, json);
+        }
+    }
+
+    /// Resolves the canonical GOG store page URL for a numeric product ID via `api.gog.com`.
+    pub fn get_store_url(game_id: &str) -> Option<String> {
+        let client = reqwest::blocking::Client::builder()
+            .timeout(std::time::Duration::from_secs(10))
+            .build()
+            .ok()?;
+        let url = format!("https://api.gog.com/products/{}", game_id);
+        let resp = client.get(&url).send().ok()?;
+        if !resp.status().is_success() {
+            return None;
+        }
+        let json: serde_json::Value = resp.json().ok()?;
+        let candidate = json
+            .get("links")
+            .and_then(|l| l.get("product_card"))
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.trim().is_empty())
+            .map(String::from)
+            .or_else(|| {
+                json.get("slug")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.trim().is_empty())
+                    .map(|slug| format!("https://www.gog.com/game/{}", slug))
+            })?;
+
+        // Edition/package product IDs (e.g. "*_base") often have a product_card URL that
+        // redirects to gog.com/games instead of the real store page. Verify and strip "_base" if needed.
+        if let Some(stripped) = candidate.strip_suffix("_base") {
+            let redirects_to_catalog = client
+                .head(&candidate)
+                .send()
+                .map(|r| {
+                    let p = r.url().path();
+                    !r.status().is_success() || p == "/games" || p == "/en/games"
+                })
+                .unwrap_or(true);
+            if redirects_to_catalog {
+                return Some(stripped.to_string());
+            }
+        }
+
+        Some(candidate)
+    }
+
+    /// Ensures a `"GOG Store Page"` resource is attached to the ROM if not already present.
+    pub fn ensure_store_resource(db: &crate::core::db::DbManager, rom_id: &str, game_id: &str) {
+        if let Ok(existing) = db.get_resources(rom_id) {
+            if existing.iter().any(|r| {
+                r.label.as_deref() == Some("GOG Store Page")
+                    || r.url.contains("gog.com/game/")
+                    || r.url.contains("gog.com/en/game/")
+            }) {
+                return;
+            }
+        }
+        if let Some(store_url) = Self::get_store_url(game_id) {
+            let res = crate::core::models::GameResource {
+                id: uuid::Uuid::new_v4().to_string(),
+                rom_id: rom_id.to_string(),
+                type_: "generic".to_string(),
+                url: store_url,
+                label: Some("GOG Store Page".to_string()),
+                sort_order: 0,
+            };
+            let _ = db.insert_resource(&res);
+        }
     }
 
     /// Extracts download size (in bytes) from `gogdl info` JSON output.
@@ -859,8 +1065,8 @@ impl GogDownloader {
         game_dir: Option<&str>,
         platform: &str,
     ) -> anyhow::Result<Vec<(String, String)>> {
-        let client_id = Self::read_client_id_from_dir(game_id, game_dir)
-            .ok_or_else(|| anyhow::anyhow!("Could not find clientId in goggame-{}.info (is the game installed?)", game_id))?;
+        let client_id = crate::core::comet::CometWrapper::resolve_client_id(game_id, game_dir)
+            .ok_or_else(|| anyhow::anyhow!("Could not resolve clientId for GOG game {} (checked goggame-{}.info and GOG content-system)", game_id, game_id))?;
 
         let url = format!(
             "https://remote-config.gog.com/components/galaxy_client/clients/{}?component_version=2.0.45",
@@ -1104,5 +1310,428 @@ impl GogDownloader {
             GogSyncDirection::Both => "Sync",
         };
         Ok(format!("{} successful ({} location(s))", action, synced_count))
+    }
+
+    /// Locates `goggame-<game_id>.script` (or any `*.script`), walking upward up to 4 levels
+    /// from `game_dir`. Returns `(script_path, app_dir)`.
+    fn find_script_file(game_id: &str, game_dir: Option<&str>) -> Option<(PathBuf, PathBuf)> {
+        let mut dir = Path::new(game_dir?).to_path_buf();
+        let exact_name = format!("goggame-{}.script", game_id);
+
+        for _ in 0..4 {
+            if dir.is_dir() {
+                let exact = dir.join(&exact_name);
+                if exact.is_file() {
+                    return Some((exact, dir));
+                }
+                if let Ok(rd) = std::fs::read_dir(&dir) {
+                    if let Some(found) = rd
+                        .filter_map(|e| e.ok())
+                        .map(|e| e.path())
+                        .find(|p| p.is_file() && p.extension().is_some_and(|e| e == "script"))
+                    {
+                        return Some((found, dir));
+                    }
+                }
+            }
+            dir = dir.parent()?.to_path_buf();
+        }
+        None
+    }
+
+    fn escape_reg_str(s: &str) -> String {
+        s.replace('\\', "\\\\").replace('"', "\\\"")
+    }
+
+    /// Parses `setRegistry` actions from a GOG `.script` JSON and formats a Windows `.reg` file.
+    fn build_script_reg_contents(
+        script_json: &serde_json::Value,
+        game_id: &str,
+        app_dir: &Path,
+    ) -> Option<String> {
+        let actions = script_json.get("actions")?.as_array()?;
+        let win_app_dir = {
+            let s = app_dir.to_string_lossy();
+            if s.starts_with('/') {
+                format!("Z:{}", s.replace('/', "\\"))
+            } else {
+                s.replace('/', "\\")
+            }
+        };
+        let win_app_trimmed = win_app_dir.trim_end_matches('\\');
+
+        let mut sections: HashMap<String, Vec<String>> = HashMap::new();
+        let mut section_order: Vec<String> = Vec::new();
+
+        for entry in actions {
+            let lang_ok = entry
+                .get("languages")
+                .and_then(|l| l.as_array())
+                .map(|langs| {
+                    langs.is_empty()
+                        || langs.iter().any(|v| {
+                            v.as_str().is_some_and(|s| {
+                                s == "*"
+                                    || s.eq_ignore_ascii_case("en")
+                                    || s.eq_ignore_ascii_case("en-us")
+                                    || s.eq_ignore_ascii_case("en-gb")
+                                    || s.eq_ignore_ascii_case("english")
+                            })
+                        })
+                })
+                .unwrap_or(true);
+            if !lang_ok {
+                continue;
+            }
+
+            let Some(install) = entry.get("install") else { continue };
+            if install.get("action").and_then(|v| v.as_str()) != Some("setRegistry") {
+                continue;
+            }
+            let Some(args) = install.get("arguments") else { continue };
+
+            let root_raw = args.get("root").and_then(|v| v.as_str()).unwrap_or("");
+            let root = match root_raw.to_ascii_uppercase().as_str() {
+                "HKEY_LOCAL_MACHINE" | "HKLM" => "HKEY_LOCAL_MACHINE",
+                "HKEY_CURRENT_USER" | "HKCU" => "HKEY_CURRENT_USER",
+                "HKEY_CLASSES_ROOT" | "HKCR" => "HKEY_CLASSES_ROOT",
+                "HKEY_USERS" | "HKU" => "HKEY_USERS",
+                _ => continue,
+            };
+
+            let subkey = args
+                .get("subkey")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim_matches('\\');
+            if subkey.is_empty() {
+                continue;
+            }
+
+            let value_name = args.get("valueName").and_then(|v| v.as_str()).unwrap_or("");
+            let value_data_raw = args.get("valueData").and_then(|v| v.as_str()).unwrap_or("");
+            let value_type = args.get("valueType").and_then(|v| v.as_str()).unwrap_or("string");
+
+            let expanded_data = value_data_raw
+                .replace("{app}", win_app_trimmed)
+                .replace("{productId}", game_id);
+
+            let reg_lhs = if value_name.is_empty() || value_name == "@" {
+                "@".to_string()
+            } else {
+                format!("\"{}\"", Self::escape_reg_str(value_name))
+            };
+
+            let reg_rhs = match value_type.to_ascii_lowercase().as_str() {
+                "dword" => {
+                    let trimmed = expanded_data.trim();
+                    let parsed = if let Some(hex) = trimmed.strip_prefix("0x").or_else(|| trimmed.strip_prefix("0X")) {
+                        u32::from_str_radix(hex, 16).ok()
+                    } else {
+                        trimmed.parse::<u32>().ok()
+                    };
+                    let Some(num) = parsed else { continue };
+                    format!("dword:{:08x}", num)
+                }
+                _ => format!("\"{}\"", Self::escape_reg_str(&expanded_data)),
+            };
+
+            let line = format!("{}={}", reg_lhs, reg_rhs);
+            let mut target_keys = vec![format!("{}\\{}", root, subkey)];
+
+            // 32-bit games (e.g. Fallout 3) read HKLM\SOFTWARE\WOW6432Node\... on 64-bit Wine prefixes.
+            if root == "HKEY_LOCAL_MACHINE"
+                && subkey.len() > 9
+                && subkey[..9].eq_ignore_ascii_case("Software\\")
+                && !subkey.to_ascii_lowercase().contains("wow6432node")
+            {
+                target_keys.push(format!("HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\{}", &subkey[9..]));
+            }
+
+            for key in target_keys {
+                if !sections.contains_key(&key) {
+                    section_order.push(key.clone());
+                }
+                sections.entry(key).or_default().push(line.clone());
+            }
+        }
+
+        if section_order.is_empty() {
+            return None;
+        }
+
+        let mut out = String::from("Windows Registry Editor Version 5.00\r\n\r\n");
+        for key in section_order {
+            if let Some(lines) = sections.get(&key) {
+                out.push_str(&format!("[{}]\r\n", key));
+                for line in lines {
+                    out.push_str(line);
+                    out.push_str("\r\n");
+                }
+                out.push_str("\r\n");
+            }
+        }
+        Some(out)
+    }
+
+    /// Applies `setRegistry` actions from `goggame-<id>.script` into the Wine prefix via `umu-run reg.exe import`.
+    /// Idempotent: skips running `umu-run` if the exact `.reg` payload was already applied to this prefix.
+    pub fn ensure_script_registry_setup(
+        game_id: &str,
+        game_dir: Option<&str>,
+        prefix: &str,
+        proton_runner: Option<&str>,
+    ) -> anyhow::Result<()> {
+        let Some((script_path, app_dir)) = Self::find_script_file(game_id, game_dir) else {
+            return Ok(());
+        };
+
+        let content = std::fs::read_to_string(&script_path)?;
+        let json: serde_json::Value = serde_json::from_str(&content)?;
+        let Some(reg_contents) = Self::build_script_reg_contents(&json, game_id, &app_dir) else {
+            return Ok(());
+        };
+
+        let expanded_prefix = crate::core::paths::expand_home(prefix);
+        std::fs::create_dir_all(&expanded_prefix)?;
+
+        let prefix_has_reg = expanded_prefix.join("system.reg").exists()
+            || expanded_prefix.join("pfx/system.reg").exists();
+        let marker_path = expanded_prefix.join(format!(".theophany_gog_script_{}.done", game_id));
+        if prefix_has_reg && marker_path.exists() {
+            if let Ok(prev) = std::fs::read_to_string(&marker_path) {
+                if prev == reg_contents {
+                    return Ok(());
+                }
+            }
+        }
+
+        let umu = which::which("umu-run").ok().or_else(|| {
+            let p = PathBuf::from("/usr/bin/umu-run");
+            p.exists().then_some(p)
+        });
+        let Some(umu_bin) = umu else {
+            log::warn!("[GOG] umu-run not found; skipping .script registry setup for {}", game_id);
+            return Ok(());
+        };
+
+        let reg_file = expanded_prefix.join(format!("theophany_gog_script_{}.reg", game_id));
+        std::fs::write(&reg_file, &reg_contents)?;
+
+        let mut cmd = if Path::new("/.flatpak-info").exists() {
+            let mut c = Command::new("flatpak-spawn");
+            c.arg("--host").arg(&umu_bin);
+            c
+        } else {
+            Command::new(&umu_bin)
+        };
+        cmd.env("WINEPREFIX", &expanded_prefix)
+            .env("GAMEID", "umu-0");
+        if let Some(runner) = proton_runner.filter(|r| !r.trim().is_empty()) {
+            cmd.env("PROTONPATH", runner);
+        }
+
+        let output = cmd
+            .arg("reg.exe")
+            .arg("import")
+            .arg(&reg_file)
+            .output();
+
+        let _ = std::fs::remove_file(&reg_file);
+
+        match output {
+            Ok(out) if out.status.success() => {
+                let _ = std::fs::write(&marker_path, &reg_contents);
+                log::info!(
+                    "[GOG] Applied .script registry entries from {:?} into {:?}",
+                    script_path,
+                    expanded_prefix
+                );
+            }
+            Ok(out) => {
+                let err = String::from_utf8_lossy(&out.stderr);
+                log::warn!(
+                    "[GOG] reg.exe import for {:?} exited with {}: {}",
+                    script_path,
+                    out.status,
+                    err.trim()
+                );
+            }
+            Err(e) => {
+                log::warn!("[GOG] Failed to run umu-run reg.exe import for {:?}: {}", script_path, e);
+            }
+        }
+
+        Ok(())
+    }
+
+    fn collect_all_redist_installers(game_dir: &Path) -> Vec<PathBuf> {
+        let mut installers = Vec::new();
+
+        // 1. Cached gogdl redist dependencies recorded during install
+        let deps_file = game_dir.join(".theophany_gog_deps.json");
+        if let Ok(content) = std::fs::read_to_string(&deps_file) {
+            if let Ok(dep_ids) = serde_json::from_str::<Vec<String>>(&content) {
+                let redist_root = Self::get_redist_dir();
+                for dep in dep_ids {
+                    for candidate in [
+                        redist_root.join("__redist").join(&dep),
+                        redist_root.join(&dep),
+                    ] {
+                        if candidate.is_dir() {
+                            Self::collect_redist_installers(&candidate, &mut installers);
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2. Local __redist / redist / _CommonRedist folders shipped with the game
+        for folder_name in ["__redist", "redist", "Redist", "_CommonRedist"] {
+            let local_redist = game_dir.join(folder_name);
+            if local_redist.is_dir() {
+                Self::collect_redist_installers(&local_redist, &mut installers);
+            }
+        }
+
+        installers
+    }
+
+    /// Scans both cached `gogdl redist` packages (from `.theophany_gog_deps.json`) and
+    /// local `__redist` / `redist` / `_CommonRedist` directories inside the game folder,
+    /// running any found installers silently inside the Wine/Proton prefix on first launch.
+    pub fn ensure_redist_setup<F>(
+        game_id: &str,
+        game_dir: Option<&str>,
+        prefix: &str,
+        proton_runner: Option<&str>,
+        mut progress_cb: F,
+    ) -> anyhow::Result<()>
+    where
+        F: FnMut(&str),
+    {
+        let Some(dir_str) = game_dir.filter(|s| !s.trim().is_empty()) else {
+            return Ok(());
+        };
+        let app_dir = PathBuf::from(dir_str);
+        if !app_dir.exists() {
+            return Ok(());
+        }
+
+        let expanded_prefix = crate::core::paths::expand_home(prefix);
+        std::fs::create_dir_all(&expanded_prefix)?;
+
+        let prefix_has_reg = expanded_prefix.join("system.reg").exists()
+            || expanded_prefix.join("pfx/system.reg").exists();
+        let marker_path = expanded_prefix.join(format!(".theophany_gog_redist_{}.done", game_id));
+        if prefix_has_reg && marker_path.exists() {
+            return Ok(());
+        }
+
+        let installers = Self::collect_all_redist_installers(&app_dir);
+
+        if installers.is_empty() {
+            let _ = std::fs::write(&marker_path, "none");
+            return Ok(());
+        }
+
+        let umu = which::which("umu-run").ok().or_else(|| {
+            let p = PathBuf::from("/usr/bin/umu-run");
+            p.exists().then_some(p)
+        });
+        let Some(umu_bin) = umu else {
+            log::warn!("[GOG] umu-run not found; skipping redist setup for {}", game_id);
+            return Ok(());
+        };
+
+        let is_flatpak = Path::new("/.flatpak-info").exists();
+        let mut applied_list = Vec::new();
+        let total = installers.len();
+
+        for (idx, installer) in installers.iter().enumerate() {
+            let fname = installer
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("installer");
+            let fname_lower = fname.to_lowercase();
+            let is_msi = fname_lower.ends_with(".msi");
+
+            progress_cb(&format!("Installing dependency ({}/{}): {}...", idx + 1, total, fname));
+
+            let mut cmd = if is_flatpak {
+                let mut c = Command::new("flatpak-spawn");
+                c.arg("--host").arg(&umu_bin);
+                c
+            } else {
+                Command::new(&umu_bin)
+            };
+            cmd.env("WINEPREFIX", &expanded_prefix)
+                .env("GAMEID", "umu-0");
+            if let Some(runner) = proton_runner.filter(|r| !r.trim().is_empty()) {
+                cmd.env("PROTONPATH", runner);
+            }
+
+            if is_msi {
+                cmd.arg("msiexec").arg("/i").arg(installer).arg("/qn").arg("/norestart");
+            } else {
+                cmd.arg(installer);
+                for arg in Self::silent_args_for_redist(&fname_lower) {
+                    cmd.arg(arg);
+                }
+            }
+
+            log::info!("[GOG] Running redist installer {:?} in {:?}", installer, expanded_prefix);
+            match cmd.output() {
+                Ok(out) => {
+                    log::info!("[GOG] Redist {:?} exited with {}", installer.file_name().unwrap_or_default(), out.status);
+                    applied_list.push(installer.to_string_lossy().to_string());
+                }
+                Err(e) => {
+                    log::warn!("[GOG] Failed to run redist {:?}: {}", installer, e);
+                }
+            }
+        }
+
+        let _ = std::fs::write(&marker_path, applied_list.join("\n"));
+        Ok(())
+    }
+
+    fn collect_redist_installers(dir: &Path, out: &mut Vec<PathBuf>) {
+        for entry in walkdir::WalkDir::new(dir)
+            .max_depth(4)
+            .into_iter()
+            .filter_map(|e| e.ok())
+        {
+            let p = entry.path();
+            if !p.is_file() {
+                continue;
+            }
+            let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
+            if ext == "exe" || ext == "msi" {
+                if !out.iter().any(|existing| existing == p) {
+                    out.push(p.to_path_buf());
+                }
+            }
+        }
+    }
+
+    fn silent_args_for_redist(fname_lower: &str) -> &'static [&'static str] {
+        if fname_lower.contains("dxsetup") {
+            &["/silent"]
+        } else if fname_lower.contains("physx") {
+            &["/quiet"]
+        } else if fname_lower.contains("vcredist") || fname_lower.contains("vc_redist") {
+            if fname_lower.contains("2005") || fname_lower.contains("2008") {
+                &["/q"]
+            } else {
+                &["/quiet", "/norestart"]
+            }
+        } else if fname_lower.contains("dotnet") || fname_lower.contains("ndp") {
+            &["/q", "/norestart"]
+        } else if fname_lower.contains("oalinst") || fname_lower.contains("openal") {
+            &["/s"]
+        } else {
+            &["/quiet", "/norestart"]
+        }
     }
 }

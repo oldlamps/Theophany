@@ -239,6 +239,22 @@ impl BulkImporter {
                             meta.resources = Some(epic_resources);
                         }
                     }
+                } else if final_rom.id.starts_with("gog-")
+                    && final_rom.is_installed.unwrap_or(false)
+                    && meta.resources.as_ref().map_or(true, |r| r.is_empty())
+                {
+                    if let Some(gog_id) = final_rom.id.strip_prefix("gog-") {
+                        if let Some(store_url) = crate::core::gog::GogDownloader::get_store_url(gog_id) {
+                            meta.resources = Some(vec![GameResource {
+                                id: Uuid::new_v4().to_string(),
+                                rom_id: final_rom.id.clone(),
+                                type_: "generic".to_string(),
+                                url: store_url,
+                                label: Some("GOG Store Page".to_string()),
+                                sort_order: 0,
+                            }]);
+                        }
+                    }
                 }
 
                 let _ = db.insert_metadata(&meta);

@@ -32,7 +32,7 @@ Dialog {
         }
     }
 
-    signal settingsApplied(int viewMode, bool showFilter, string defRegion, string themeName, string raUser, string raToken, bool raEnabled, bool showTray, bool closeToTray, bool aiEnabled, string ollamaUrl, string ollamaModel, bool detailsPreferVideo, bool ignoreTheInSort, string aiDescriptionPrompt, bool defaultIgnoreOnDelete, string activeMeta, string activeImage, string geminiKey, string openaiKey, string llmProvider, bool saveHeroicLocally, bool autoRescan, bool confirmQuit, real gridScale, bool gridTitleOverlay, bool useCustomYtdlp, string customYtdlpPath, string defaultProtonRunner, string defaultProtonPrefix, string defaultProtonWrapper, bool defaultProtonUseGamescope, bool defaultProtonUseMangohud, bool defaultProtonUseWayland, string defaultProtonGamescopeArgs, string defaultProtonGamescopeW, string defaultProtonGamescopeH, string defaultProtonGamescopeOutW, string defaultProtonGamescopeOutH, string defaultProtonGamescopeRefresh, int defaultProtonGamescopeScaling, int defaultProtonGamescopeUpscaler, bool defaultProtonGamescopeFullscreen, bool hidePlatformsSidebar, bool checkUpdates, bool useCustomLegendary, string customLegendaryPath, string defaultInstallLocation, bool useCustomNile, string customNilePath, bool useComet, bool defaultProtonUseGamemode, string contextMenuStyle, bool showContextMenuIcons, bool useSystemIconFallback)
+    signal settingsApplied(int viewMode, bool showFilter, string defRegion, string themeName, string raUser, string raToken, bool raEnabled, bool showTray, bool closeToTray, bool aiEnabled, string ollamaUrl, string ollamaModel, bool detailsPreferVideo, bool ignoreTheInSort, string aiDescriptionPrompt, bool defaultIgnoreOnDelete, string activeMeta, string activeImage, string geminiKey, string openaiKey, string llmProvider, bool saveHeroicLocally, bool autoRescan, bool confirmQuit, real gridScale, bool gridTitleOverlay, bool useCustomYtdlp, string customYtdlpPath, string defaultProtonRunner, string defaultProtonPrefix, string defaultProtonWrapper, bool defaultProtonUseGamescope, bool defaultProtonUseMangohud, bool defaultProtonUseWayland, string defaultProtonGamescopeArgs, string defaultProtonGamescopeW, string defaultProtonGamescopeH, string defaultProtonGamescopeOutW, string defaultProtonGamescopeOutH, string defaultProtonGamescopeRefresh, int defaultProtonGamescopeScaling, int defaultProtonGamescopeUpscaler, bool defaultProtonGamescopeFullscreen, bool hidePlatformsSidebar, bool checkUpdates, bool useCustomLegendary, string customLegendaryPath, string defaultInstallLocation, bool useCustomNile, string customNilePath, bool useComet, bool defaultProtonUseGamemode, string contextMenuStyle, bool showContextMenuIcons, bool useSystemIconFallback, bool useCustomGogdl, string customGogdlPath)
 
     property int currentViewMode: 0
     property bool currentShowFilterBar: false
@@ -90,6 +90,8 @@ Dialog {
     property string currentCustomLegendaryPath: ""
     property bool currentUseCustomNile: false
     property string currentCustomNilePath: ""
+    property bool currentUseCustomGogdl: false
+    property string currentCustomGogdlPath: ""
     property bool currentUseComet: false
     property string currentDefaultInstallLocation: ""
 
@@ -133,7 +135,8 @@ Dialog {
     }
 
     function checkGogdl() {
-        var result = JSON.parse(appInfo.checkGogdl())
+        var customPath = customGogdlSwitch.checked ? gogdlPathField.text : ""
+        var result = JSON.parse(appInfo.checkGogdl(customPath))
         gogdlFound = result.found
         gogdlStatus = gogdlFound ? ("Detected (Version: " + result.version + ")") : "Not Found"
     }
@@ -545,6 +548,8 @@ Dialog {
         legendaryPathField.text = currentCustomLegendaryPath
         customNileSwitch.checked = currentUseCustomNile
         nilePathField.text = currentCustomNilePath
+        customGogdlSwitch.checked = currentUseCustomGogdl
+        gogdlPathField.text = currentCustomGogdlPath
         useCometSwitch.checked = currentUseComet
         checkLegendary()
         checkGogdl()
@@ -1413,8 +1418,36 @@ Dialog {
 
                                       Label { text: "GOG Downloader (gogdl)"; color: Theme.secondaryText; font.bold: true; font.pixelSize: 13 }
                                       RowLayout {
+                                          spacing: 15
+                                          TheophanySwitch {
+                                              id: customGogdlSwitch
+                                              checked: root.currentUseCustomGogdl
+                                              onToggled: root.checkGogdl()
+                                          }
+                                          Label { text: "Use custom gogdl binary (GOG)"; color: Theme.text }
+                                      }
+                                      RowLayout {
                                           spacing: 10
-                                          Layout.leftMargin: 20
+                                          Layout.fillWidth: true
+                                          enabled: customGogdlSwitch.checked
+                                          opacity: customGogdlSwitch.checked ? 1.0 : 0.4
+                                          Label { text: "Path:"; color: Theme.text }
+                                          TheophanyTextField {
+                                              id: gogdlPathField
+                                              Layout.fillWidth: true
+                                              text: root.currentCustomGogdlPath
+                                              placeholderText: "/usr/bin/gogdl"
+                                              onTextChanged: root.checkGogdl()
+                                          }
+                                          TheophanyButton {
+                                              text: "Check"
+                                              Layout.preferredHeight: 36
+                                              onClicked: root.checkGogdl()
+                                          }
+                                      }
+                                      RowLayout {
+                                          spacing: 10
+                                          Layout.leftMargin: 55
                                           Label {
                                               text: "Status: " + root.gogdlStatus
                                               color: root.gogdlFound ? Theme.accent : "#ff5555"
@@ -1424,6 +1457,7 @@ Dialog {
                                           }
                                           TheophanyButton {
                                               text: "Download Latest"
+                                              visible: !customGogdlSwitch.checked
                                               Layout.preferredHeight: 32
                                               onClicked: {
                                                   root.gogdlStatus = "Downloading..."
@@ -1910,7 +1944,9 @@ Dialog {
                                     protonUseGamemodeSwitch.checked,
                                     contextMenuStyleBox.currentText,
                                     showContextMenuIconsSwitch.checked,
-                                    useSystemIconFallbackSwitch.checked
+                                    useSystemIconFallbackSwitch.checked,
+                                    customGogdlSwitch.checked,
+                                    gogdlPathField.text
                                 )
                                 root.accept()
                             }
