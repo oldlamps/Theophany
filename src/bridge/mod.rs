@@ -11,3 +11,4 @@ pub mod settings;
 pub mod playlist_model;
 pub mod store_bridge;
 pub mod static_platforms;
+pub mod proton_bridge;

@@ -5,6 +5,8 @@ Item {
     id: theme
 
     property string currentTheme: "System"
+    property string contextMenuStyle: "Modern"
+    property bool showContextMenuIcons: true
 
     // Theme Properties
     property color background: "#1e1e24"

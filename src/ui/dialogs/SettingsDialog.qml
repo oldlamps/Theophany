@@ -32,7 +32,7 @@ Dialog {
         }
     }
 
-    signal settingsApplied(int viewMode, bool showFilter, string defRegion, string themeName, string raUser, string raToken, bool raEnabled, bool showTray, bool closeToTray, bool aiEnabled, string ollamaUrl, string ollamaModel, bool detailsPreferVideo, bool ignoreTheInSort, string aiDescriptionPrompt, bool defaultIgnoreOnDelete, string activeMeta, string activeImage, string geminiKey, string openaiKey, string llmProvider, bool saveHeroicLocally, bool autoRescan, bool confirmQuit, real gridScale, bool gridTitleOverlay, bool useCustomYtdlp, string customYtdlpPath, string defaultProtonRunner, string defaultProtonPrefix, string defaultProtonWrapper, bool defaultProtonUseGamescope, bool defaultProtonUseMangohud, bool defaultProtonUseWayland, string defaultProtonGamescopeArgs, string defaultProtonGamescopeW, string defaultProtonGamescopeH, string defaultProtonGamescopeOutW, string defaultProtonGamescopeOutH, string defaultProtonGamescopeRefresh, int defaultProtonGamescopeScaling, int defaultProtonGamescopeUpscaler, bool defaultProtonGamescopeFullscreen, bool hidePlatformsSidebar, bool checkUpdates, bool useCustomLegendary, string customLegendaryPath, string defaultInstallLocation, bool useCustomNile, string customNilePath, bool useComet, bool defaultProtonUseGamemode)
+    signal settingsApplied(int viewMode, bool showFilter, string defRegion, string themeName, string raUser, string raToken, bool raEnabled, bool showTray, bool closeToTray, bool aiEnabled, string ollamaUrl, string ollamaModel, bool detailsPreferVideo, bool ignoreTheInSort, string aiDescriptionPrompt, bool defaultIgnoreOnDelete, string activeMeta, string activeImage, string geminiKey, string openaiKey, string llmProvider, bool saveHeroicLocally, bool autoRescan, bool confirmQuit, real gridScale, bool gridTitleOverlay, bool useCustomYtdlp, string customYtdlpPath, string defaultProtonRunner, string defaultProtonPrefix, string defaultProtonWrapper, bool defaultProtonUseGamescope, bool defaultProtonUseMangohud, bool defaultProtonUseWayland, string defaultProtonGamescopeArgs, string defaultProtonGamescopeW, string defaultProtonGamescopeH, string defaultProtonGamescopeOutW, string defaultProtonGamescopeOutH, string defaultProtonGamescopeRefresh, int defaultProtonGamescopeScaling, int defaultProtonGamescopeUpscaler, bool defaultProtonGamescopeFullscreen, bool hidePlatformsSidebar, bool checkUpdates, bool useCustomLegendary, string customLegendaryPath, string defaultInstallLocation, bool useCustomNile, string customNilePath, bool useComet, bool defaultProtonUseGamemode, string contextMenuStyle, bool showContextMenuIcons, bool useSystemIconFallback)
 
     property int currentViewMode: 0
     property bool currentShowFilterBar: false
@@ -63,6 +63,9 @@ Dialog {
     property bool currentConfirmOnQuit: true
     property real currentGridScale: 1.0
     property bool currentGridTitleOverlay: true
+    property string currentContextMenuStyle: "Modern"
+    property bool currentShowContextMenuIcons: true
+    property bool currentUseSystemIconFallback: true
     property bool currentUseCustomYtdlp: false
     property string currentCustomYtdlpPath: ""
     property string currentDefaultProtonRunner: ""
@@ -484,6 +487,10 @@ Dialog {
         defaultIgnoreOnDeleteSwitch.checked = currentDefaultIgnoreOnDelete
         gridScaleSlider.value = currentGridScale
         gridTitleOverlaySwitch.checked = currentGridTitleOverlay
+        var cmIdx = contextMenuStyleBox.model.indexOf(currentContextMenuStyle)
+        contextMenuStyleBox.currentIndex = cmIdx >= 0 ? cmIdx : 0
+        showContextMenuIconsSwitch.checked = currentShowContextMenuIcons
+        useSystemIconFallbackSwitch.checked = currentUseSystemIconFallback
 
         aiOnBtn.checked = currentAiEnabled
         ollamaUrlField.text = currentOllamaUrl !== "" ? currentOllamaUrl : "http://localhost:11434"
@@ -793,6 +800,22 @@ Dialog {
                                     TheophanySwitch { id: gridTitleOverlaySwitch; checked: root.currentGridTitleOverlay }
                                     Label { text: "Show title inside the block (Overlay mode)"; color: Theme.text }
                                 }
+
+                                Label { text: "Context Menus"; color: Theme.secondaryText; font.bold: true }
+                                RowLayout {
+                                    spacing: 15
+                                    Label { text: "Menu Density:"; color: Theme.text }
+                                    TheophanyComboBox {
+                                        id: contextMenuStyleBox
+                                        model: ["Modern", "Compact"]
+                                        Layout.preferredWidth: 160
+                                    }
+                                }
+                                RowLayout {
+                                    spacing: 15
+                                    TheophanySwitch { id: showContextMenuIconsSwitch; checked: root.currentShowContextMenuIcons }
+                                    Label { text: "Show icons in context menus"; color: Theme.text }
+                                }
                             }
                         }
 
@@ -838,6 +861,11 @@ Dialog {
                                          spacing: 15
                                          TheophanySwitch { id: ignoreTheInSortSwitch; checked: root.currentIgnoreTheInSort }
                                          Label { text: "Ignore 'The' in alphabetical sorting"; color: Theme.text }
+                                     }
+                                     RowLayout {
+                                         spacing: 15
+                                         TheophanySwitch { id: useSystemIconFallbackSwitch; checked: root.currentUseSystemIconFallback }
+                                         Label { text: "Use system icon when game icon asset is missing"; color: Theme.text }
                                      }
                                  }
 
@@ -1879,7 +1907,10 @@ Dialog {
                                     customNileSwitch.checked,
                                     nilePathField.text,
                                     useCometSwitch.checked,
-                                    protonUseGamemodeSwitch.checked
+                                    protonUseGamemodeSwitch.checked,
+                                    contextMenuStyleBox.currentText,
+                                    showContextMenuIconsSwitch.checked,
+                                    useSystemIconFallbackSwitch.checked
                                 )
                                 root.accept()
                             }

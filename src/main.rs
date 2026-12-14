@@ -80,6 +80,7 @@ qrc!(my_resources,
         "src/ui/dialogs/EpicInstallDialog.qml" as "dialogs/EpicInstallDialog.qml",
         "src/ui/dialogs/AmazonImportDialog.qml" as "dialogs/AmazonImportDialog.qml",
         "src/ui/dialogs/AmazonInstallDialog.qml" as "dialogs/AmazonInstallDialog.qml",
+        "src/ui/dialogs/ProtonManagerDialog.qml" as "dialogs/ProtonManagerDialog.qml",
         "assets/tray_icon.png" as "tray_icon.png",
         "assets/logo.png" as "assets/logo.png",
         "assets/logo_large.png" as "assets/logo_large.png",
@@ -215,6 +216,13 @@ fn main() {
         1,
         0,
         CStr::from_bytes_with_nul(b"StoreBridge\0").unwrap(),
+    );
+
+    qml_register_type::<crate::bridge::proton_bridge::ProtonManager>(
+        CStr::from_bytes_with_nul(b"Theophany.Bridge\0").unwrap(),
+        1,
+        0,
+        CStr::from_bytes_with_nul(b"ProtonManager\0").unwrap(),
     );
 
     let mut engine = QmlEngine::new();

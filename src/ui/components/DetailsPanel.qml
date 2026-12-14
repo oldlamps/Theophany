@@ -1250,14 +1250,32 @@ Rectangle {
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 10
+                readonly property string effectiveIcon: root.gameIcon !== "" ? root.gameIcon : ((appSettings && appSettings.useSystemIconFallback && root.gamePlatformIcon) ? root.gamePlatformIcon : "")
+                readonly property bool isEmojiFallback: root.gameIcon === "" && effectiveIcon !== "" && effectiveIcon.length <= 2
                 
                 Image {
                     Layout.preferredWidth: 32
                     Layout.preferredHeight: 32
-                    source: root.gameIcon
+                    source: {
+                        if (parent.isEmojiFallback || parent.effectiveIcon === "") return ""
+                        var ico = parent.effectiveIcon
+                        if (ico.startsWith("http") || ico.startsWith("file://") || ico.startsWith("qrc:/") || ico.startsWith("/")) {
+                            return ico.startsWith("/") ? "file://" + ico : ico
+                        }
+                        if (ico.startsWith("assets/")) {
+                            return "file://" + appInfo.getAssetsDir().replace("/assets", "") + "/" + ico
+                        }
+                        return "file://" + ico
+                    }
                     fillMode: Image.PreserveAspectFit
-                    visible: root.gameIcon !== ""
+                    visible: !parent.isEmojiFallback && parent.effectiveIcon !== ""
                     cache: false
+                }
+
+                Text {
+                    visible: parent.isEmojiFallback
+                    text: parent.effectiveIcon
+                    font.pixelSize: 24
                 }
                 
                 Text {

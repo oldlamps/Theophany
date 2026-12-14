@@ -17,6 +17,7 @@ Rectangle {
     signal editSystemRequested(string id, string name, string extensions, string command, string emuId, string pType, string icon, string pcConfig)
     signal systemDeleted()
     signal manageEmulatorsClicked()
+    signal manageProtonRunnersClicked()
     signal rescanRequested(string platformId)
     signal settingsRequested()
     signal addContentRequested()
@@ -496,6 +497,11 @@ Rectangle {
                             text: "Manage Emulators"
                             iconSource: "🛠️"
                             onTriggered: root.manageEmulatorsClicked() 
+                        }
+                        TheophanyMenuItem {
+                            text: "Manage Proton Runners"
+                            iconSource: "🍷"
+                            onTriggered: root.manageProtonRunnersClicked()
                         }
                         TheophanyMenuItem { 
                             text: "Manage Playlists"

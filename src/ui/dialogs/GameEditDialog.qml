@@ -874,14 +874,38 @@ Dialog {
 
                         // ASSETS TAB
                         Item {
-                            implicitHeight: assetLayout.height + 100
+                            id: assetsTab
+                            implicitHeight: assetLayout.height + 60
+                            property bool hideEmptyCategories: false
+
                             ColumnLayout {
                                 id: assetLayout
                                 anchors.top: parent.top
                                 anchors.topMargin: 20
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 width: parent.width * 0.9
-                                spacing: 25
+                                spacing: 14
+
+                                // Top bar: summary + filter toggle
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 12
+
+                                    Text {
+                                        text: "Manage Artwork & Media"
+                                        color: Theme.secondaryText
+                                        font.pixelSize: 12
+                                        font.bold: true
+                                        Layout.fillWidth: true
+                                    }
+
+                                    TheophanySwitch {
+                                        id: hideEmptySwitch
+                                        text: "Hide empty categories"
+                                        checked: assetsTab.hideEmptyCategories
+                                        onToggled: assetsTab.hideEmptyCategories = checked
+                                    }
+                                }
 
                                 Repeater {
                                     model: [
@@ -902,145 +926,185 @@ Dialog {
                                         "Marquee",
                                         "Screenshot"
                                     ]
-                                    
+
                                     Rectangle {
+                                        id: categoryCard
+                                        property string category: modelData
+                                        property var categoryAssets: {
+                                            if (currentData.assets && currentData.assets[category]) {
+                                                return currentData.assets[category]
+                                            }
+                                            return []
+                                        }
+
+                                        visible: !assetsTab.hideEmptyCategories || categoryAssets.length > 0
                                         Layout.fillWidth: true
-                                        height: 180
+                                        Layout.preferredHeight: categoryCardContent.implicitHeight + 28
                                         color: Theme.secondaryBackground
                                         radius: 10
                                         border.color: Theme.border
-                                        
-                                        RowLayout {
-                                            anchors.fill: parent
-                                            anchors.margins: 15
-                                            spacing: 20
-                                            
-                                            // Thumbnail List for this category
-                                            Rectangle {
-                                                id: categoryContainer
-                                                property string category: modelData
-                                                Layout.preferredWidth: 260
-                                                Layout.fillHeight: true
-                                                color: "#111"
-                                                radius: 6
-                                                clip: true
-                                                
-                                                ListView {
-                                                    id: thumbList
-                                                    anchors.fill: parent
-                                                    anchors.margins: 5
-                                                    orientation: ListView.Horizontal
-                                                    spacing: 8
-                                                    model: {
-                                                        var list = []
-                                                        if (currentData.assets && currentData.assets[modelData]) {
-                                                            var assets = currentData.assets[modelData]
-                                                            for (var i = 0; i < assets.length; i++) {
-                                                                list.push({ "url": "file://" + assets[i], "path": assets[i] })
-                                                            }
-                                                        }
-                                                        return list
-                                                    }
-                                                    
-                                                    delegate: Item {
-                                                        width: 120
-                                                        height: thumbList.height - 10
-                                                        
-                                                        Rectangle {
-                                                            anchors.fill: parent
-                                                            color: "#111"
-                                                            border.color: "#222"
-                                                            radius: 4
-                                                            clip: true
+                                        border.width: 1
 
-                                                            Image {
-                                                                anchors.fill: parent
-                                                                source: modelData.url
-                                                                fillMode: Image.PreserveAspectFit
-                                                                asynchronous: true
-                                                                cache: false
-                                                                onStatusChanged: {
-                                                                    if (status === Image.Error) {
+                                        ColumnLayout {
+                                            id: categoryCardContent
+                                            anchors.top: parent.top
+                                            anchors.left: parent.left
+                                            anchors.right: parent.right
+                                            anchors.margins: 14
+                                            spacing: 12
 
-                                                                    } else if (status === Image.Ready) {
-
-                                                                    }
-                                                                }
-                                                            }
-
-                                                            MouseArea {
-                                                                anchors.fill: parent
-                                                                onClicked: (mouse) => { mouse.accepted = true; }
-                                                                onDoubleClicked: (mouse) => { mouse.accepted = true; }
-                                                            }
-                                                        }
-                                                        
-                                                        Rectangle {
-                                                            anchors.bottom: parent.bottom
-                                                            anchors.right: parent.right
-                                                            width: 20; height: 20; radius: 10
-                                                            color: Theme.accent
-                                                            visible: true
-                                                            Text { anchors.centerIn: parent; text: "×"; color: "white"; font.bold: true; anchors.verticalCenterOffset: -1 }
-                                                            MouseArea {
-                                                                anchors.fill: parent
-                                                                cursorShape: Qt.PointingHandCursor
-                                                                onClicked: {
-                                                                    gameModel.deleteGameAsset(root.gameId, categoryContainer.category, modelData.path)
-                                                                    root.load(root.gameId, root.activeTab)
-                                                                }
-                                                            }
-                                                        }
-
-
-                                                    }
-                                                    
-                                                    Label {
-                                                        anchors.centerIn: parent
-                                                        text: "No Assets"
-                                                        color: Theme.secondaryText
-                                                        font.pixelSize: 12
-                                                        visible: thumbList.count === 0
-                                                    }
-
-                                                    ScrollBar.horizontal: ScrollBar {
-                                                        id: hbar
-                                                        active: thumbList.moving || hbar.activeFocus || hbar.hovered || hbar.pressed
-                                                        policy: ScrollBar.AsNeeded
-                                                        z: 10
-                                                    }
-
-                                                    // onWheel/onClicked overlay removed to avoid blocking delete buttons. 
-                                                    // Global trap at root handles background leakage.
-                                                }
-                                            }
-                                            
-                                            ColumnLayout {
+                                            // Category Header + Actions
+                                            RowLayout {
                                                 Layout.fillWidth: true
                                                 spacing: 10
-                                                
-                                                Label { text: modelData; font.bold: true; font.pixelSize: 16; color: Theme.text }
-                                                Label { 
-                                                    text: "Recommended for high-quality library viewing."; 
-                                                    color: Theme.secondaryText; font.pixelSize: 12; wrapMode: Text.WordWrap; Layout.fillWidth: true 
+
+                                                Label {
+                                                    text: categoryCard.category
+                                                    font.bold: true
+                                                    font.pixelSize: 15
+                                                    color: Theme.text
                                                 }
-                                                
-                                                Item { Layout.fillHeight: true }
-                                                
-                                                RowLayout {
-                                                    spacing: 12
-                                                    TheophanyButton {
-                                                        text: "Choose File..."
-                                                        Layout.fillWidth: true
-                                                        onClicked: fileDialog.openFor(modelData)
+
+                                                Rectangle {
+                                                    radius: 10
+                                                    color: categoryCard.categoryAssets.length > 0 ? Theme.background : "transparent"
+                                                    border.color: categoryCard.categoryAssets.length > 0 ? Theme.accent : Theme.border
+                                                    border.width: 1
+                                                    Layout.preferredWidth: countLabel.implicitWidth + 14
+                                                    Layout.preferredHeight: 22
+
+                                                    Text {
+                                                        id: countLabel
+                                                        anchors.centerIn: parent
+                                                        text: categoryCard.categoryAssets.length > 0 ? String(categoryCard.categoryAssets.length) : "Empty"
+                                                        color: categoryCard.categoryAssets.length > 0 ? Theme.accent : Theme.secondaryText
+                                                        font.pixelSize: 11
+                                                        font.bold: true
                                                     }
-                                                    TheophanyButton {
-                                                        text: "Search Online..."
-                                                        Layout.fillWidth: true
-                                                        onClicked: {
-                                                            imageSearchDialog.assetType = modelData
-                                                            imageSearchDialog.initialQuery = titleField.text + " " + (modelData === "Box - Front" ? "boxart" : modelData)
-                                                            imageSearchDialog.open()
+                                                }
+
+                                                Item { Layout.fillWidth: true }
+
+                                                TheophanyButton {
+                                                    text: "Choose File..."
+                                                    Layout.preferredHeight: 30
+                                                    onClicked: fileDialog.openFor(categoryCard.category)
+                                                }
+
+                                                TheophanyButton {
+                                                    text: "Search Online..."
+                                                    Layout.preferredHeight: 30
+                                                    onClicked: {
+                                                        imageSearchDialog.assetType = categoryCard.category
+                                                        imageSearchDialog.initialQuery = titleField.text + " " + (categoryCard.category === "Box - Front" ? "boxart" : categoryCard.category)
+                                                        imageSearchDialog.open()
+                                                    }
+                                                }
+                                            }
+
+                                            // Empty State
+                                            Rectangle {
+                                                visible: categoryCard.categoryAssets.length === 0
+                                                Layout.fillWidth: true
+                                                Layout.preferredHeight: 44
+                                                radius: 6
+                                                color: Theme.background
+                                                border.color: Theme.border
+                                                border.width: 1
+
+                                                Text {
+                                                    anchors.centerIn: parent
+                                                    text: "No assets in this category"
+                                                    color: Theme.secondaryText
+                                                    font.pixelSize: 12
+                                                }
+                                            }
+
+                                            // Responsive Wrapping Thumbnail Grid
+                                            Flow {
+                                                id: thumbFlow
+                                                visible: categoryCard.categoryAssets.length > 0
+                                                Layout.fillWidth: true
+                                                spacing: 10
+
+                                                Repeater {
+                                                    model: categoryCard.categoryAssets
+
+                                                    Rectangle {
+                                                        id: thumbTile
+                                                        property string assetPath: modelData
+                                                        property bool hovered: thumbHover.containsMouse || deleteHover.containsMouse
+
+                                                        width: 132
+                                                        height: 112
+                                                        radius: 6
+                                                        color: "#111"
+                                                        border.color: thumbTile.hovered ? Theme.accent : Theme.border
+                                                        border.width: 1
+                                                        clip: true
+
+                                                        Image {
+                                                            anchors.fill: parent
+                                                            anchors.margins: 4
+                                                            source: "file://" + thumbTile.assetPath
+                                                            fillMode: Image.PreserveAspectFit
+                                                            asynchronous: true
+                                                            cache: false
+                                                        }
+
+                                                        MouseArea {
+                                                            id: thumbHover
+                                                            anchors.fill: parent
+                                                            hoverEnabled: true
+                                                            cursorShape: Qt.PointingHandCursor
+                                                            onClicked: assetImageViewer.openForCategory(categoryCard.category, categoryCard.categoryAssets, index)
+                                                        }
+
+                                                        // Delete button (top-right corner)
+                                                        Rectangle {
+                                                            anchors.top: parent.top
+                                                            anchors.right: parent.right
+                                                            anchors.margins: 6
+                                                            width: 24
+                                                            height: 24
+                                                            radius: 12
+                                                            color: deleteHover.containsMouse ? "#e53935" : "#cc1e1e24"
+                                                            border.color: deleteHover.containsMouse ? "#ff6b6b" : "#66ffffff"
+                                                            border.width: 1
+                                                            opacity: thumbTile.hovered ? 1.0 : 0.78
+                                                            Behavior on opacity { NumberAnimation { duration: 120 } }
+
+                                                            Text {
+                                                                anchors.centerIn: parent
+                                                                text: "×"
+                                                                color: "white"
+                                                                font.bold: true
+                                                                font.pixelSize: 14
+                                                                anchors.verticalCenterOffset: -1
+                                                            }
+
+                                                            MouseArea {
+                                                                id: deleteHover
+                                                                anchors.fill: parent
+                                                                hoverEnabled: true
+                                                                cursorShape: Qt.PointingHandCursor
+                                                                onClicked: {
+                                                                    var savedY = contentScrollView.contentItem ? contentScrollView.contentItem.contentY : 0
+                                                                    gameModel.deleteGameAsset(root.gameId, categoryCard.category, thumbTile.assetPath)
+                                                                    root.refreshAssetsOnly()
+                                                                    Qt.callLater(function() {
+                                                                        if (contentScrollView.contentItem) {
+                                                                            var maxY = Math.max(0, contentScrollView.contentItem.contentHeight - contentScrollView.height)
+                                                                            contentScrollView.contentItem.contentY = Math.min(savedY, maxY)
+                                                                        }
+                                                                    })
+                                                                }
+                                                            }
+
+                                                            TheophanyTooltip {
+                                                                visible: deleteHover.containsMouse
+                                                                text: "Delete asset"
+                                                            }
                                                         }
                                                     }
                                                 }
@@ -2034,4 +2098,139 @@ Dialog {
     }
 
     Component.onCompleted: refreshProtonVersions()
+
+    // Full Screen Asset Image Viewer
+    Popup {
+        id: assetImageViewer
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Overlay.overlay ? Overlay.overlay.width : root.width
+        height: Overlay.overlay ? Overlay.overlay.height : root.height
+        modal: true
+        focus: true
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnClickOutside
+
+        property string categoryName: ""
+        property var imagePaths: []
+        property int currentIndex: 0
+
+        function openForCategory(category, paths, startIndex) {
+            categoryName = category
+            imagePaths = paths || []
+            currentIndex = Math.max(0, Math.min(startIndex || 0, imagePaths.length - 1))
+            if (imagePaths.length > 0) {
+                open()
+            }
+        }
+
+        function prevImage() {
+            if (imagePaths.length <= 1) return
+            currentIndex = (currentIndex - 1 + imagePaths.length) % imagePaths.length
+        }
+
+        function nextImage() {
+            if (imagePaths.length <= 1) return
+            currentIndex = (currentIndex + 1) % imagePaths.length
+        }
+
+        Shortcut {
+            sequence: "Left"
+            enabled: assetImageViewer.opened
+            onActivated: assetImageViewer.prevImage()
+        }
+
+        Shortcut {
+            sequence: "Right"
+            enabled: assetImageViewer.opened
+            onActivated: assetImageViewer.nextImage()
+        }
+
+        background: Rectangle {
+            color: Qt.rgba(0, 0, 0, 0.92)
+        }
+
+        Item {
+            anchors.fill: parent
+
+            Image {
+                anchors.fill: parent
+                anchors.margins: 50
+                source: (assetImageViewer.imagePaths.length > 0 && assetImageViewer.currentIndex < assetImageViewer.imagePaths.length)
+                        ? ("file://" + assetImageViewer.imagePaths[assetImageViewer.currentIndex])
+                        : ""
+                fillMode: Image.PreserveAspectFit
+                cache: false
+            }
+
+            Label {
+                anchors.top: parent.top
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.topMargin: 20
+                text: (titleField.text || "Asset") + " — " + assetImageViewer.categoryName
+                      + (assetImageViewer.imagePaths.length > 1 ? " (" + (assetImageViewer.currentIndex + 1) + " / " + assetImageViewer.imagePaths.length + ")" : "")
+                color: "white"
+                font.pixelSize: 18
+                font.bold: true
+            }
+
+            RowLayout {
+                anchors.top: parent.top
+                anchors.right: parent.right
+                anchors.margins: 20
+                spacing: 10
+
+                TheophanyButton {
+                    text: "DELETE"
+                    iconEmoji: "🗑️"
+                    enabled: assetImageViewer.imagePaths.length > 0
+                    onClicked: {
+                        var pathToDelete = assetImageViewer.imagePaths[assetImageViewer.currentIndex]
+                        var savedY = contentScrollView.contentItem ? contentScrollView.contentItem.contentY : 0
+                        gameModel.deleteGameAsset(root.gameId, assetImageViewer.categoryName, pathToDelete)
+                        root.refreshAssetsOnly()
+                        Qt.callLater(function() {
+                            if (contentScrollView.contentItem) {
+                                var maxY = Math.max(0, contentScrollView.contentItem.contentHeight - contentScrollView.height)
+                                contentScrollView.contentItem.contentY = Math.min(savedY, maxY)
+                            }
+                        })
+                        var remaining = (root.currentData.assets && root.currentData.assets[assetImageViewer.categoryName])
+                                        ? root.currentData.assets[assetImageViewer.categoryName]
+                                        : []
+                        if (remaining.length === 0) {
+                            assetImageViewer.close()
+                        } else {
+                            assetImageViewer.imagePaths = remaining
+                            if (assetImageViewer.currentIndex >= remaining.length) {
+                                assetImageViewer.currentIndex = remaining.length - 1
+                            }
+                        }
+                    }
+                }
+
+                TheophanyButton {
+                    text: "CLOSE"
+                    onClicked: assetImageViewer.close()
+                }
+            }
+
+            RowLayout {
+                anchors.bottom: parent.bottom
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.bottomMargin: 30
+                spacing: 40
+                visible: assetImageViewer.imagePaths.length > 1
+
+                TheophanyButton {
+                    text: "PREVIOUS"
+                    onClicked: assetImageViewer.prevImage()
+                }
+
+                TheophanyButton {
+                    text: "NEXT"
+                    onClicked: assetImageViewer.nextImage()
+                }
+            }
+        }
+    }
 }

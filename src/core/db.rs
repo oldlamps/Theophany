@@ -1442,7 +1442,7 @@ impl DbManager {
                     p.name, p.platform_type,
                     m.title, m.region, m.play_count, m.total_play_time, m.last_played, p.icon, m.is_favorite,
                     COALESCE(r.boxart_path, a_box.local_path), 
-                    COALESCE(r.icon_path, a_icon.local_path),
+                    COALESCE(NULLIF(r.icon_path, ''), a_icon.local_path),
                     COALESCE(r.background_path, a_bg.local_path, a_ss.local_path),
                     m.is_installed
              FROM roms r
@@ -1491,7 +1491,7 @@ impl DbManager {
                           p.name, p.platform_type,
                           m.title, m.region, m.play_count, m.total_play_time, m.last_played, p.icon, m.is_favorite,
                           COALESCE(r.boxart_path, a_box.local_path), 
-                          COALESCE(r.icon_path, a_icon.local_path),
+                          COALESCE(NULLIF(r.icon_path, ''), a_icon.local_path),
                           COALESCE(r.background_path, a_bg.local_path, a_ss.local_path)
                    FROM roms r
                    JOIN platforms p ON r.platform_id = p.id
@@ -1518,7 +1518,7 @@ impl DbManager {
                           p.name, p.platform_type,
                           m.title, m.region, m.play_count, m.total_play_time, m.last_played, p.icon, m.is_favorite,
                           COALESCE(r.boxart_path, a_box.local_path), 
-                          COALESCE(r.icon_path, a_icon.local_path),
+                          COALESCE(NULLIF(r.icon_path, ''), a_icon.local_path),
                           COALESCE(r.background_path, a_bg.local_path, a_ss.local_path)
                    FROM roms r
                    JOIN platforms p ON r.platform_id = p.id

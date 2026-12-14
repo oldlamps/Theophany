@@ -61,7 +61,7 @@ Dialog {
     // Polling timer for async model updates
     Timer {
         interval: 100
-        running: true
+        running: root.visible
         repeat: true
         onTriggered: internalGameModel.checkAsyncResponses()
     }

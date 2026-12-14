@@ -8,6 +8,8 @@ import Qt5Compat.GraphicalEffects
 T.MenuItem {
     id: control
 
+    readonly property bool isCompact: Theme.contextMenuStyle === "Compact"
+
     implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset,
                             implicitContentWidth + leftPadding + rightPadding)
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
@@ -19,8 +21,8 @@ T.MenuItem {
     height: visible ? implicitHeight : 0
     enabled: visible && (control.subMenu ? control.subMenu.enabled : true)
 
-    padding: 10
-    spacing: 12
+    padding: isCompact ? 4 : 10
+    spacing: isCompact ? 8 : 12
 
     property string iconSource: ""
     property string iconEmoji: ""
@@ -32,19 +34,19 @@ T.MenuItem {
     }
 
     contentItem: Item {
-        implicitWidth: 200
-        implicitHeight: 40
+        implicitWidth: control.isCompact ? 170 : 200
+        implicitHeight: control.isCompact ? 22 : 40
 
         RowLayout {
             anchors.fill: parent
-            anchors.leftMargin: 10
-            anchors.rightMargin: 10
-            spacing: 12
+            anchors.leftMargin: control.isCompact ? 6 : 10
+            anchors.rightMargin: control.isCompact ? 6 : 10
+            spacing: control.isCompact ? 8 : 12
             
             Item {
-                Layout.preferredWidth: 20
-                Layout.preferredHeight: 20
-                visible: control.effectiveIcon !== ""
+                Layout.preferredWidth: control.isCompact ? 16 : 20
+                Layout.preferredHeight: control.isCompact ? 16 : 20
+                visible: Theme.showContextMenuIcons && control.effectiveIcon !== ""
 
                 readonly property bool isPath: control.iconEmoji === "" && (control.effectiveIcon.indexOf("/") !== -1 || 
                                                control.effectiveIcon.indexOf(".") !== -1 ||
@@ -54,7 +56,7 @@ T.MenuItem {
                     anchors.centerIn: parent
                     text: control.effectiveIcon
                     color: control.highlighted ? Theme.text : Theme.secondaryText
-                    font.pixelSize: 16
+                    font.pixelSize: control.isCompact ? 13 : 16
                     visible: !parent.isPath
                 }
                 Image {
@@ -73,7 +75,7 @@ T.MenuItem {
                     if (control.subMenu && control.subMenu.title) return control.subMenu.title
                     return ""
                 }
-                font.pixelSize: 14
+                font.pixelSize: control.isCompact ? 12 : 14
                 color: control.highlighted ? Theme.text : Theme.secondaryText
                 elide: Text.ElideRight
                 verticalAlignment: Text.AlignVCenter
@@ -83,14 +85,14 @@ T.MenuItem {
             // Submenu Arrow
             Text {
                 text: "›"
-                font.pixelSize: 18
+                font.pixelSize: control.isCompact ? 15 : 18
                 color: control.highlighted ? Theme.text : Theme.secondaryText
                 visible: control.subMenu !== null
             }
 
             Text {
                 text: (control.shortcut && control.shortcut.nativeText) ? control.shortcut.nativeText : ""
-                font.pixelSize: 12
+                font.pixelSize: control.isCompact ? 11 : 12
                 color: Theme.secondaryText
                 elide: Text.ElideRight
                 verticalAlignment: Text.AlignVCenter
@@ -100,11 +102,11 @@ T.MenuItem {
     }
 
     background: Rectangle {
-        implicitWidth: 200
-        implicitHeight: 40
+        implicitWidth: control.isCompact ? 170 : 200
+        implicitHeight: control.isCompact ? 22 : 40
         opacity: enabled ? 1 : 0.3
         color: "transparent"
-        radius: 6
+        radius: control.isCompact ? 4 : 6
         
         Rectangle {
             anchors.fill: parent

@@ -23,3 +23,4 @@ pub mod comet;
 pub mod nile;
 pub mod shortcut;
 pub mod ipc;
+pub mod proton;

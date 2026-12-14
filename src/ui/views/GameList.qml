@@ -417,16 +417,27 @@ FocusScope {
                     
                     Item {
                         x: rootRoot.getX("icon"); width: rootRoot.iconWidth; height: parent.height
+                        readonly property string resolvedIcon: gameIcon !== "" ? gameIcon : ((appSettings && appSettings.useSystemIconFallback && gamePlatformIcon) ? gamePlatformIcon : "")
+                        readonly property bool isEmojiFallback: gameIcon === "" && resolvedIcon !== "" && resolvedIcon.length <= 2
+
                         Image {
                             id: listGameIcon
                             anchors.centerIn: parent
                             width: Math.min(parent.width, 24); height: 24
-                            source: gameIcon
+                            source: parent.isEmojiFallback ? "" : parent.resolvedIcon
                             fillMode: Image.PreserveAspectFit
-                            visible: source != ""
+                            visible: !parent.isEmojiFallback && source != ""
                             cache: true
                             asynchronous: true
                             sourceSize: Qt.size(24, 24)
+                            opacity: (typeof gameIsInstalled !== "undefined" && !gameIsInstalled) ? 0.5 : 1.0
+                        }
+
+                        Text {
+                            anchors.centerIn: parent
+                            text: parent.isEmojiFallback ? parent.resolvedIcon : ""
+                            font.pixelSize: 16
+                            visible: parent.isEmojiFallback
                             opacity: (typeof gameIsInstalled !== "undefined" && !gameIsInstalled) ? 0.5 : 1.0
                         }
 

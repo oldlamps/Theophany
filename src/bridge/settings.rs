@@ -141,6 +141,12 @@ struct SettingsData {
     pub default_install_location: String,
     #[serde(default = "default_true")]
     pub grid_title_overlay: bool,
+    #[serde(default = "default_context_menu_style")]
+    pub context_menu_style: String,
+    #[serde(default = "default_true")]
+    pub show_context_menu_icons: bool,
+    #[serde(default = "default_true")]
+    pub use_system_icon_fallback: bool,
 }
 
 impl Default for SettingsData {
@@ -213,11 +219,15 @@ impl Default for SettingsData {
             use_comet: false,
             default_install_location: default_install_location(),
             grid_title_overlay: true,
+            context_menu_style: default_context_menu_style(),
+            show_context_menu_icons: true,
+            use_system_icon_fallback: true,
         }
     }
 }
 
 fn default_theme() -> String { "System".to_string() }
+fn default_context_menu_style() -> String { "Modern".to_string() }
 fn default_ollama_url() -> String { "http://localhost:11434".to_string() }
 fn default_ollama_model() -> String { "llama3".to_string() }
 fn default_proton_runner_val() -> String { "GE-Proton".to_string() }
@@ -340,6 +350,9 @@ pub struct AppSettings {
     firstRunCompleted: qt_property!(bool; NOTIFY settingsChanged),
     checkForUpdatesOnStartup: qt_property!(bool; NOTIFY settingsChanged),
     gridTitleOverlay: qt_property!(bool; NOTIFY settingsChanged),
+    contextMenuStyle: qt_property!(QString; NOTIFY settingsChanged),
+    showContextMenuIcons: qt_property!(bool; NOTIFY settingsChanged),
+    useSystemIconFallback: qt_property!(bool; NOTIFY settingsChanged),
     steamId: qt_property!(QString; NOTIFY settingsChanged),
     steamApiKey: qt_property!(QString; NOTIFY settingsChanged),
     exodosPath: qt_property!(QString; NOTIFY settingsChanged),
@@ -504,6 +517,9 @@ impl AppSettings {
             use_comet: self.useComet,
             default_install_location: self.defaultInstallLocation.to_string(),
             grid_title_overlay: self.gridTitleOverlay,
+            context_menu_style: self.contextMenuStyle.to_string(),
+            show_context_menu_icons: self.showContextMenuIcons,
+            use_system_icon_fallback: self.useSystemIconFallback,
         };
         
         if let Ok(json) = serde_json::to_string_pretty(&data) {
@@ -615,6 +631,9 @@ impl AppSettings {
                     self.useComet = data.use_comet;
                     self.defaultInstallLocation = QString::from(if data.default_install_location.is_empty() { default_install_location() } else { data.default_install_location });
                     self.gridTitleOverlay = data.grid_title_overlay;
+                    self.contextMenuStyle = QString::from(if data.context_menu_style.is_empty() { default_context_menu_style() } else { data.context_menu_style });
+                    self.showContextMenuIcons = data.show_context_menu_icons;
+                    self.useSystemIconFallback = data.use_system_icon_fallback;
                     
                     self.settingsChanged();
                 }
@@ -740,6 +759,9 @@ impl Default for AppSettings {
             useComet: false,
             defaultInstallLocation: QString::from(default_install_location()),
             gridTitleOverlay: true,
+            contextMenuStyle: QString::from(default_context_menu_style()),
+            showContextMenuIcons: true,
+            useSystemIconFallback: true,
             
             settingsChanged: Default::default(),
             closeToTrayChanged: Default::default(),
@@ -822,6 +844,9 @@ impl Default for AppSettings {
         s.useComet = s.data.use_comet;
         s.defaultInstallLocation = QString::from(s.data.default_install_location.clone());
         s.gridTitleOverlay = s.data.grid_title_overlay;
+        s.contextMenuStyle = QString::from(s.data.context_menu_style.clone());
+        s.showContextMenuIcons = s.data.show_context_menu_icons;
+        s.useSystemIconFallback = s.data.use_system_icon_fallback;
  
         s
     }

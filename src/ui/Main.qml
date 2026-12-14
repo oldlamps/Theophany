@@ -615,6 +615,8 @@ ApplicationWindow {
             if (themeName && themeName !== "") {
                 Theme.setTheme(themeName)
             }
+            Theme.contextMenuStyle = contextMenuStyle || "Modern"
+            Theme.showContextMenuIcons = showContextMenuIcons
             
             // Region logic
             updateHotkeys()
@@ -632,6 +634,8 @@ ApplicationWindow {
     Connections {
         target: appSettings
         function onSettingsChanged() {
+             Theme.contextMenuStyle = appSettings.contextMenuStyle || "Modern"
+             Theme.showContextMenuIcons = appSettings.showContextMenuIcons
              var defRegion = appSettings.defaultRegion
              if (defRegion !== window.lastAppliedDefaultRegion && defRegion !== "" && defRegion !== "All Regions") {
                   window.lastAppliedDefaultRegion = defRegion
@@ -1261,6 +1265,7 @@ ApplicationWindow {
                     addContentDialog.open()
                 }
                 onManageEmulatorsClicked: emulatorManager.open()
+                onManageProtonRunnersClicked: protonManagerDialog.open()
                 onDeleteCollectionRequested: (pid, name) => {
                     window.deleteCollectionId = pid
                     window.deleteCollectionName = name
@@ -1372,6 +1377,9 @@ ApplicationWindow {
                      
                      settingsDialog.currentHidePlatformsSidebar = appSettings.hidePlatformsSidebar
                      settingsDialog.currentCheckForUpdatesOnStartup = appSettings.checkForUpdatesOnStartup
+                     settingsDialog.currentContextMenuStyle = appSettings.contextMenuStyle
+                     settingsDialog.currentShowContextMenuIcons = appSettings.showContextMenuIcons
+                     settingsDialog.currentUseSystemIconFallback = appSettings.useSystemIconFallback
                      
                      settingsDialog.open()
                 }
@@ -1965,6 +1973,7 @@ ApplicationWindow {
 
                 GameListModel {
                     id: gameModel
+                    handleIpcLaunches: true
                     // Use XDG data path for persistence
                     Component.onCompleted: {
                         var initialSort = window.collectionSortCache[window.currentPlatformId] || "TitleAZ"
@@ -2388,10 +2397,14 @@ ApplicationWindow {
 
                                             Image {
                                                 id: overlayIcon
-                                                source: (typeof gamePlatformIcon !== "undefined" && gamePlatformIcon !== "") ? gamePlatformIcon : ""
+                                                readonly property string resolvedIcon: (typeof gameIcon !== "undefined" && gameIcon !== "")
+                                                    ? gameIcon
+                                                    : ((appSettings.useSystemIconFallback && typeof gamePlatformIcon !== "undefined" && gamePlatformIcon !== "") ? gamePlatformIcon : "")
+                                                readonly property bool isEmojiFallback: (typeof gameIcon === "undefined" || gameIcon === "") && resolvedIcon !== "" && resolvedIcon.length <= 2
+                                                source: isEmojiFallback ? "" : resolvedIcon
                                                 Layout.preferredWidth: 20 * window.gridScale
                                                 Layout.preferredHeight: 20 * window.gridScale
-                                                visible: source != ""
+                                                visible: !isEmojiFallback && source != ""
                                                 fillMode: Image.PreserveAspectFit
 
                                                 layer.enabled: true
@@ -2402,6 +2415,13 @@ ApplicationWindow {
                                                     horizontalOffset: 0
                                                     verticalOffset: 1
                                                 }
+                                            }
+
+                                            Text {
+                                                visible: overlayIcon.isEmojiFallback
+                                                text: overlayIcon.isEmojiFallback ? overlayIcon.resolvedIcon : ""
+                                                font.pixelSize: Math.max(12, 16 * window.gridScale)
+                                                Layout.alignment: Qt.AlignVCenter
                                             }
 
                                             Text {
@@ -2441,13 +2461,26 @@ ApplicationWindow {
                                         Layout.preferredHeight: Math.max(20 * window.gridScale, titleText.implicitHeight)
                                         
                                         Image {
+                                            id: separateTitleIcon
                                             anchors.left: parent.left
                                             anchors.verticalCenter: parent.verticalCenter
-                                            source: (typeof gamePlatformIcon !== "undefined" && gamePlatformIcon !== "") ? gamePlatformIcon : ""
+                                            readonly property string resolvedIcon: (typeof gameIcon !== "undefined" && gameIcon !== "")
+                                                ? gameIcon
+                                                : ((appSettings.useSystemIconFallback && typeof gamePlatformIcon !== "undefined" && gamePlatformIcon !== "") ? gamePlatformIcon : "")
+                                            readonly property bool isEmojiFallback: (typeof gameIcon === "undefined" || gameIcon === "") && resolvedIcon !== "" && resolvedIcon.length <= 2
+                                            source: isEmojiFallback ? "" : resolvedIcon
                                             width: 16 * window.gridScale
                                             height: 16 * window.gridScale
-                                            visible: source != ""
+                                            visible: !isEmojiFallback && source != ""
                                             fillMode: Image.PreserveAspectFit
+                                        }
+
+                                        Text {
+                                            anchors.left: parent.left
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            visible: separateTitleIcon.isEmojiFallback
+                                            text: separateTitleIcon.isEmojiFallback ? separateTitleIcon.resolvedIcon : ""
+                                            font.pixelSize: Math.max(11, 14 * window.gridScale)
                                         }
 
                                         Text {
@@ -3587,6 +3620,9 @@ ApplicationWindow {
         currentHidePlatformsSidebar: appSettings.hidePlatformsSidebar
         currentCheckForUpdatesOnStartup: appSettings.checkForUpdatesOnStartup
         currentGridTitleOverlay: appSettings.gridTitleOverlay
+        currentContextMenuStyle: appSettings.contextMenuStyle
+        currentShowContextMenuIcons: appSettings.showContextMenuIcons
+        currentUseSystemIconFallback: appSettings.useSystemIconFallback
         currentUseCustomLegendary: appSettings.useCustomLegendary
         currentCustomLegendaryPath: appSettings.customLegendaryPath
         currentUseCustomNile: appSettings.useCustomNile
@@ -3598,13 +3634,18 @@ ApplicationWindow {
         availableRegions: gameModel.getRegions()
         availableScrapers: gameModel.getAvailableScrapers()
         
-        onSettingsApplied: (viewMode, showFilter, defRegion, themeName, raUser, raToken, raEnabled, showTray, closeToTray, aiEnabled, ollamaUrl, ollamaModel, detailsPreferVideo, ignoreTheInSort, aiDescriptionPrompt, defaultIgnoreOnDelete, activeMeta, activeImage, geminiKey, openaiKey, llmProvider, saveHeroicLocally, autoRescan, confirmQuit, gridScale, gridTitleOverlay, useCustomYtdlp, customYtdlpPath, defaultProtonRunner, defaultProtonPrefix, defaultProtonWrapper, defaultProtonUseGamescope, defaultProtonUseMangohud, defaultProtonUseWayland, defaultProtonGamescopeArgs, defaultProtonGamescopeW, defaultProtonGamescopeH, defaultProtonGamescopeOutW, defaultProtonGamescopeOutH, defaultProtonGamescopeRefresh, defaultProtonGamescopeScaling, defaultProtonGamescopeUpscaler, defaultProtonGamescopeFullscreen, hidePlatformsSidebar, checkUpdates, useCustomLegendary, customLegendaryPath, defaultInstallLocation, useCustomNile, customNilePath, useComet, defaultProtonUseGamemode) => {
+        onSettingsApplied: (viewMode, showFilter, defRegion, themeName, raUser, raToken, raEnabled, showTray, closeToTray, aiEnabled, ollamaUrl, ollamaModel, detailsPreferVideo, ignoreTheInSort, aiDescriptionPrompt, defaultIgnoreOnDelete, activeMeta, activeImage, geminiKey, openaiKey, llmProvider, saveHeroicLocally, autoRescan, confirmQuit, gridScale, gridTitleOverlay, useCustomYtdlp, customYtdlpPath, defaultProtonRunner, defaultProtonPrefix, defaultProtonWrapper, defaultProtonUseGamescope, defaultProtonUseMangohud, defaultProtonUseWayland, defaultProtonGamescopeArgs, defaultProtonGamescopeW, defaultProtonGamescopeH, defaultProtonGamescopeOutW, defaultProtonGamescopeOutH, defaultProtonGamescopeRefresh, defaultProtonGamescopeScaling, defaultProtonGamescopeUpscaler, defaultProtonGamescopeFullscreen, hidePlatformsSidebar, checkUpdates, useCustomLegendary, customLegendaryPath, defaultInstallLocation, useCustomNile, customNilePath, useComet, defaultProtonUseGamemode, contextMenuStyle, showContextMenuIcons, useSystemIconFallback) => {
              // Update Settings
              appSettings.defaultView = viewMode
              appSettings.showFilterBar = showFilter
              appSettings.defaultRegion = defRegion
              appSettings.themeName = themeName
              appSettings.gridTitleOverlay = gridTitleOverlay
+             appSettings.contextMenuStyle = contextMenuStyle
+             appSettings.showContextMenuIcons = showContextMenuIcons
+             appSettings.useSystemIconFallback = useSystemIconFallback
+             Theme.contextMenuStyle = contextMenuStyle
+             Theme.showContextMenuIcons = showContextMenuIcons
              
              var raChanged = (appSettings.retroAchievementsUser !== raUser) || 
                              (appSettings.retroAchievementsToken !== raToken) ||
@@ -4051,6 +4092,10 @@ ApplicationWindow {
                  addSystemDialog.refreshEmulators()
             }
         }
+    }
+
+    ProtonManagerDialog {
+        id: protonManagerDialog
     }
 
     Dialog {

@@ -14,10 +14,10 @@ T.MenuSeparator {
     // Properly handle visibility by collapsing height
     height: visible ? implicitHeight : 0
 
-    padding: 6
+    padding: Theme.contextMenuStyle === "Compact" ? 3 : 6
 
     contentItem: Rectangle {
-        implicitWidth: 180
+        implicitWidth: Theme.contextMenuStyle === "Compact" ? 155 : 180
         implicitHeight: 1
         color: Qt.rgba(1, 1, 1, 0.1)
     }

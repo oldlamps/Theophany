@@ -152,6 +152,8 @@ pub struct GameListModel {
     
     pub sortMethod: qt_property!(QString; NOTIFY sortMethodChanged),
     pub sortMethodChanged: qt_signal!(),
+    pub handleIpcLaunches: qt_property!(bool; NOTIFY handleIpcLaunchesChanged),
+    pub handleIpcLaunchesChanged: qt_signal!(),
 
     ignore_the_in_sort: RefCell<bool>,
     last_refresh_id: RefCell<u64>,
@@ -605,7 +607,7 @@ impl GameListModel {
                 let mut query = String::from("SELECT r.id, r.platform_id, r.path, r.filename, m.title, m.region, p.name, p.platform_type, 
                                               COALESCE(r.boxart_path, (SELECT local_path FROM assets WHERE rom_id = r.id AND type = 'Box - Front' LIMIT 1)), 
                                               r.date_added, m.play_count, m.total_play_time, m.last_played, p.icon, m.is_favorite, m.genre, m.developer, m.publisher, m.rating, m.tags, m.release_date, 
-                                              COALESCE(r.icon_path, (SELECT local_path FROM assets WHERE rom_id = r.id AND type = 'Icon' LIMIT 1)), 
+                                              COALESCE(NULLIF(r.icon_path, ''), (SELECT local_path FROM assets WHERE rom_id = r.id AND type = 'Icon' LIMIT 1)), 
                                               COALESCE(r.background_path, (SELECT local_path FROM assets WHERE rom_id = r.id AND type = 'Background' LIMIT 1), (SELECT local_path FROM assets WHERE rom_id = r.id AND type = 'Screenshot' LIMIT 1)), 
                                               m.is_installed, r.file_size
                                               FROM roms r 
@@ -2569,6 +2571,21 @@ impl GameListModel {
                 if let Err(e) = db.insert_asset(&rom_id, media_type, &final_path) {
                     log::error!("Failed to insert asset record: {}", e);
                 }
+
+                // Also populate legacy roms column if empty/NULL so UI reflects it immediately
+                let legacy_col = match media_type {
+                    "Box - Front" => Some("boxart_path"),
+                    "Icon" => Some("icon_path"),
+                    "Background" => Some("background_path"),
+                    _ => None,
+                };
+                if let Some(col) = legacy_col {
+                    let sql = format!(
+                        "UPDATE roms SET {} = ?1 WHERE id = ?2 AND ({} IS NULL OR {} = '')",
+                        col, col, col
+                    );
+                    let _ = db.get_connection().execute(&sql, [&final_path, &rom_id]);
+                }
             } else {
                 log::error!("Could not find ROM path info for {}", rom_id);
                 if let Err(e) = db.insert_asset(&rom_id, &asset_type, &src_path.to_string_lossy()) {
@@ -2626,10 +2643,11 @@ impl GameListModel {
 
             let _ = conn.execute(
                 "DELETE FROM assets WHERE rom_id = ?1 AND type = ?2 AND local_path = ?3",
-                [rom_id, asset_type, file_path]
+                [&rom_id, &asset_type, &file_path]
             );
         }
         self.refresh();
+        self.gameDataChanged(rom_id);
     }
 
     fn getGameId(&mut self, row: i32) -> QString {
@@ -2997,6 +3015,7 @@ impl GameListModel {
                   let mut cloud_save_auto_sync = false;
                   let mut cloud_save_path_opt: Option<String> = None;
                   let mut cloud_wine_prefix_opt: Option<String> = None;
+                  let mut proton_runner_opt: Option<String> = None;
 
                   if is_pc {
                       // 1. Get platform defaults
@@ -3014,6 +3033,7 @@ impl GameListModel {
                               cloud_save_auto_sync = c.cloud_save_auto_sync.unwrap_or(false);
                               cloud_save_path_opt = c.cloud_save_path.clone().filter(|s: &String| !s.trim().is_empty());
                               cloud_wine_prefix_opt = c.wine_prefix.clone().filter(|s: &String| !s.trim().is_empty());
+                              proton_runner_opt = c.umu_proton_version.clone().filter(|s: &String| !s.trim().is_empty());
 
                               if let Some(wd) = c.working_dir.as_ref().filter(|s| !s.trim().is_empty()) {
                                   working_dir = Some(wd.clone());
@@ -3136,6 +3156,9 @@ impl GameListModel {
                                   env_prefix.push_str("UMU_LOG=1 ");
                                   
                                   let proton = platform_defaults.as_ref().and_then(|d| d["umu_proton_version"].as_str().map(|s| s.to_string())).filter(|s| !s.trim().is_empty());
+                                  if proton_runner_opt.is_none() {
+                                      proton_runner_opt = proton.clone();
+                                  }
                                   if let Some(v) = proton { 
                                       env_prefix.push_str(&format!("PROTONPATH=\"{}\" ", v)); 
                                       if (rom_path.starts_with("epic://") || rom_path.starts_with("amazon://")) && !wrapper_cmd.contains("umu-run") {
@@ -3147,6 +3170,9 @@ impl GameListModel {
                                   if let Some(s) = store { env_prefix.push_str(&format!("UMU_STORE=\"{}\" ", s)); }
 
                                   let prefix = platform_defaults.as_ref().and_then(|d| d["wine_prefix"].as_str().map(|s| s.to_string())).filter(|s| !s.trim().is_empty());
+                                  if cloud_wine_prefix_opt.is_none() {
+                                      cloud_wine_prefix_opt = prefix.clone();
+                                  }
                                   if let Some(p) = &prefix { env_prefix.push_str(&format!("WINEPREFIX=\"{}\" ", p)); }
 
                                   let umu_id = platform_defaults.as_ref().and_then(|d| d["umu_id"].as_str().map(|s| s.to_string())).filter(|s| !s.trim().is_empty());
@@ -3318,13 +3344,33 @@ impl GameListModel {
                      eos_overlay_enabled = crate::core::legendary::LegendaryWrapper::is_eos_overlay_enabled(prefix.as_deref());
                  }
 
+                  // ── GOG .script Registry Setup (e.g. Fallout 3 Installed Path) ───
+                  if rom_id_clone.starts_with("gog-") && !rom_path.to_lowercase().ends_with(".sh") {
+                      if let Some(ref pfx) = cloud_wine_prefix_opt {
+                          let game_id = rom_id_clone.strip_prefix("gog-").unwrap_or("");
+                          let gog_game_dir = working_dir.clone().or_else(|| {
+                              std::path::Path::new(&rom_path)
+                                  .parent()
+                                  .map(|p| p.to_string_lossy().to_string())
+                          });
+                          if let Err(e) = crate::core::gog::GogDownloader::ensure_script_registry_setup(
+                              game_id,
+                              gog_game_dir.as_deref(),
+                              pfx,
+                              proton_runner_opt.as_deref(),
+                          ) {
+                              log::warn!("[GOG] Script registry setup failed (launching anyway): {}", e);
+                          }
+                      }
+                  }
+
                   // ── GOG Galaxy Service (Comet): Prefix setup & daemon spawn ──────
                   let mut comet_child: Option<std::process::Child> = None;
                   let comet_enabled_for_gog = rom_id_clone.starts_with("gog-") && crate::core::comet::CometWrapper::is_enabled();
                   if comet_enabled_for_gog {
                       if !rom_path.to_lowercase().ends_with(".sh") {
                           if let Some(ref pfx) = cloud_wine_prefix_opt {
-                              if let Err(e) = crate::core::comet::CometWrapper::ensure_prefix_setup(pfx, None) {
+                              if let Err(e) = crate::core::comet::CometWrapper::ensure_prefix_setup(pfx, proton_runner_opt.as_deref()) {
                                   log::warn!("[Comet] Prefix setup failed (launching anyway): {}", e);
                               }
                           }
@@ -5414,9 +5460,11 @@ impl GameListModel {
 
     #[allow(non_snake_case)]
     fn checkAsyncResponses(&mut self) {
-        while let Some(rom_id) = crate::core::ipc::pop_pending_launch() {
-            log::info!("[IPC/CLI] Processing pending launch for ROM ID: {}", rom_id);
-            self.launchGame(rom_id);
+        if self.handleIpcLaunches {
+            while let Some(rom_id) = crate::core::ipc::pop_pending_launch() {
+                log::info!("[IPC/CLI] Processing pending launch for ROM ID: {}", rom_id);
+                self.launchGame(rom_id);
+            }
         }
 
         // Collect responses first to drop the immutable borrow of self.rx
@@ -6154,8 +6202,8 @@ impl GameListModel {
         if let Ok(db) = DbManager::open(&db_path) {
             let conn = db.get_connection();
             let query = "SELECT r.id, r.platform_id, r.path, r.filename, m.title, m.region, p.name, p.platform_type, 
-                         COALESCE(r.boxart_path, a.local_path), r.date_added, m.play_count, m.total_play_time, m.last_played, 
-                         p.icon, m.is_favorite, m.genre, m.developer, m.publisher, m.rating, m.tags, m.release_date, COALESCE(r.icon_path, a_icon.local_path), COALESCE(r.background_path, a_bg.local_path, a_ss.local_path),
+                         COALESCE(NULLIF(r.boxart_path, ''), a.local_path), r.date_added, m.play_count, m.total_play_time, m.last_played, 
+                         p.icon, m.is_favorite, m.genre, m.developer, m.publisher, m.rating, m.tags, m.release_date, COALESCE(NULLIF(r.icon_path, ''), a_icon.local_path), COALESCE(NULLIF(r.background_path, ''), a_bg.local_path, a_ss.local_path),
                            m.is_installed, m.description, r.file_size
                          FROM roms r 
                          LEFT JOIN metadata m ON r.id = m.rom_id 
