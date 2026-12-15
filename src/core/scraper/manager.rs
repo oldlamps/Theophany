@@ -28,8 +28,9 @@ impl ScraperManager {
             "IGDB".to_string(),
             "Wikipedia".to_string(),
             "Steam".to_string(),
-            "Ollama + Web Search".to_string(),
-            "LLM API".to_string(),
+            // AI metadata providers paused for now:
+            // "Ollama + Web Search".to_string(),
+            // "LLM API".to_string(),
             "LaunchBox".to_string(),
         ]
     }

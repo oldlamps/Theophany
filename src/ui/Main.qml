@@ -3642,6 +3642,10 @@ ApplicationWindow {
         currentUseComet: appSettings.useComet
         currentDefaultInstallLocation: appSettings.defaultInstallLocation
         platformModel: sidebar.platformModel
+
+        onOpenEpicRequested: epicImportDialog.openImport()
+        onOpenGogRequested: gogImportDialog.openImport()
+        onOpenAmazonRequested: amazonImportDialog.openImport()
         
         availableRegions: gameModel.getRegions()
         availableScrapers: gameModel.getAvailableScrapers()

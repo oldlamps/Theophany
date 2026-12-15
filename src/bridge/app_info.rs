@@ -8,6 +8,7 @@ enum AsyncResponse {
     YtdlpDownloadStatus(bool, String),
     GogdlDownloadStatus(bool, String),
     CometDownloadStatus(bool, String),
+    NileDownloadStatus(bool, String),
     EosOverlayStatus(bool, String),
     EosOverlayInfo(String),
 }
@@ -27,6 +28,8 @@ pub struct AppInfo {
     downloadGogdl: qt_method!(fn(&self)),
     checkComet: qt_method!(fn(&self) -> String),
     downloadComet: qt_method!(fn(&self)),
+    checkNile: qt_method!(fn(&self, custom_path: String) -> String),
+    downloadNile: qt_method!(fn(&self)),
     checkAsyncResponses: qt_method!(fn(&mut self)),
     getVersion: qt_method!(fn(&self) -> QString),
     checkForUpdates: qt_method!(fn(&self)),
@@ -41,6 +44,7 @@ pub struct AppInfo {
     ytdlpDownloadStatus: qt_signal!(success: bool, message: String),
     gogdlDownloadStatus: qt_signal!(success: bool, message: String),
     cometDownloadStatus: qt_signal!(success: bool, message: String),
+    nileDownloadStatus: qt_signal!(success: bool, message: String),
     eosOverlayStatus: qt_signal!(success: bool, message: String),
     eosOverlayInfoReceived: qt_signal!(info: String),
 
@@ -126,6 +130,16 @@ impl AppInfo {
         Self::check_tool_version("comet", crate::core::comet::CometWrapper::find_binary())
     }
 
+    fn checkNile(&self, custom_path: String) -> String {
+        let resolved = if !custom_path.trim().is_empty() {
+            let p = std::path::PathBuf::from(custom_path.trim());
+            if p.exists() { Some(p) } else { None }
+        } else {
+            crate::core::nile::NileWrapper::find_binary()
+        };
+        Self::check_tool_version("nile", resolved)
+    }
+
     fn check_tool_version(name: &str, resolved: Option<std::path::PathBuf>) -> String {
         let Some(binary) = resolved else {
             return serde_json::json!({ "found": false }).to_string();
@@ -183,6 +197,29 @@ impl AppInfo {
             match res {
                 Ok(msg) => { let _ = tx.send(AsyncResponse::CometDownloadStatus(true, msg)); }
                 Err(e) => { let _ = tx.send(AsyncResponse::CometDownloadStatus(false, e)); }
+            }
+        });
+    }
+
+    fn downloadNile(&self) {
+        self.ensure_channels();
+        let Some(tx) = self.tx.borrow().as_ref().cloned() else { return };
+        std::thread::spawn(move || {
+            let res = Self::download_github_release_binary(
+                "imLinguin/nile",
+                "nile",
+                |name| {
+                    let lower = name.to_lowercase();
+                    lower == "nile_linux_x86_64"
+                        || (lower.contains("linux")
+                            && (lower.contains("x86_64") || lower.contains("x64"))
+                            && !lower.ends_with(".sha256")
+                            && !lower.ends_with(".sig"))
+                },
+            );
+            match res {
+                Ok(msg) => { let _ = tx.send(AsyncResponse::NileDownloadStatus(true, msg)); }
+                Err(e) => { let _ = tx.send(AsyncResponse::NileDownloadStatus(false, e)); }
             }
         });
     }
@@ -435,6 +472,9 @@ impl AppInfo {
                 }
                 AsyncResponse::CometDownloadStatus(success, message) => {
                     self.cometDownloadStatus(success, message);
+                }
+                AsyncResponse::NileDownloadStatus(success, message) => {
+                    self.nileDownloadStatus(success, message);
                 }
                 AsyncResponse::EosOverlayStatus(success, message) => {
                     self.eosOverlayStatus(success, message);

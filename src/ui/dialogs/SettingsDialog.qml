@@ -32,6 +32,15 @@ Dialog {
         }
     }
 
+    signal openEpicRequested()
+    signal openGogRequested()
+    signal openAmazonRequested()
+
+    property bool storefrontAccountsLoading: false
+    property var epicAccountStatus: ({ "binary_found": false, "logged_in": false, "username": "", "account_id": "" })
+    property var gogAccountStatus: ({ "binary_found": false, "logged_in": false, "username": "", "account_id": "" })
+    property var amazonAccountStatus: ({ "binary_found": false, "logged_in": false, "username": "" })
+
     signal settingsApplied(int viewMode, bool showFilter, string defRegion, string themeName, string raUser, string raToken, bool raEnabled, bool showTray, bool closeToTray, bool aiEnabled, string ollamaUrl, string ollamaModel, bool detailsPreferVideo, bool ignoreTheInSort, string aiDescriptionPrompt, bool defaultIgnoreOnDelete, string activeMeta, string activeImage, string geminiKey, string openaiKey, string llmProvider, bool saveHeroicLocally, bool autoRescan, bool confirmQuit, real gridScale, bool gridTitleOverlay, bool useCustomYtdlp, string customYtdlpPath, string defaultProtonRunner, string defaultProtonPrefix, string defaultProtonWrapper, bool defaultProtonUseGamescope, bool defaultProtonUseMangohud, bool defaultProtonUseWayland, string defaultProtonGamescopeArgs, string defaultProtonGamescopeW, string defaultProtonGamescopeH, string defaultProtonGamescopeOutW, string defaultProtonGamescopeOutH, string defaultProtonGamescopeRefresh, int defaultProtonGamescopeScaling, int defaultProtonGamescopeUpscaler, bool defaultProtonGamescopeFullscreen, bool hidePlatformsSidebar, bool checkUpdates, bool useCustomLegendary, string customLegendaryPath, string defaultInstallLocation, bool useCustomNile, string customNilePath, bool useComet, bool defaultProtonUseGamemode, string contextMenuStyle, bool showContextMenuIcons, bool useSystemIconFallback, bool useCustomGogdl, string customGogdlPath)
 
     property int currentViewMode: 0
@@ -103,6 +112,8 @@ Dialog {
     property bool gogdlFound: false
     property string cometStatus: ""
     property bool cometFound: false
+    property string nileStatus: ""
+    property bool nileFound: false
     property string eosOverlayInfo: ""
     property string eosOverlayStatus: ""
 
@@ -145,6 +156,13 @@ Dialog {
         var result = JSON.parse(appInfo.checkComet())
         cometFound = result.found
         cometStatus = cometFound ? ("Detected (Version: " + result.version + ")") : "Not Found"
+    }
+
+    function checkNile() {
+        var customPath = customNileSwitch.checked ? nilePathField.text : ""
+        var result = JSON.parse(appInfo.checkNile(customPath))
+        nileFound = result.found
+        nileStatus = nileFound ? ("Detected (Version: " + result.version + ")") : "Not Found"
     }
 
     property var platformModel: null
@@ -193,6 +211,7 @@ Dialog {
             root.legendaryFound = success
             if (success) {
                 checkLegendary()
+                storeBridge.check_storefront_accounts()
             }
         }
         onYtdlpDownloadStatus: (success, message) => {
@@ -206,13 +225,25 @@ Dialog {
             appInfoPollTimer.stop()
             root.gogdlStatus = message
             root.gogdlFound = success
-            if (success) checkGogdl()
+            if (success) {
+                checkGogdl()
+                storeBridge.check_storefront_accounts()
+            }
         }
         onCometDownloadStatus: (success, message) => {
             appInfoPollTimer.stop()
             root.cometStatus = message
             root.cometFound = success
             if (success) checkComet()
+        }
+        onNileDownloadStatus: (success, message) => {
+            appInfoPollTimer.stop()
+            root.nileStatus = message
+            root.nileFound = success
+            if (success) {
+                checkNile()
+                storeBridge.check_storefront_accounts()
+            }
         }
         onEosOverlayStatus: (success, message) => {
             root.eosOverlayStatus = message
@@ -554,7 +585,11 @@ Dialog {
         checkLegendary()
         checkGogdl()
         checkComet()
+        checkNile()
         checkEosOverlay()
+
+        root.storefrontAccountsLoading = true
+        storeBridge.check_storefront_accounts()
 
         // Proton Defaults
         var runnerIdx = 0
@@ -1104,9 +1139,284 @@ Dialog {
 
                                 Rectangle { height: 1; Layout.fillWidth: true; color: Theme.border; opacity: 0.3 }
 
-                                // AI CAPABILITIES SECTION
+                                // STOREFRONT ACCOUNTS SECTION (Epic, GOG, Amazon)
+                                ColumnLayout {
+                                    id: storefrontAccountsContent
+                                    Layout.fillWidth: true
+                                    spacing: 16
+
+                                    Rectangle {
+                                        Layout.fillWidth: true
+                                        height: 90
+                                        color: Theme.sidebar
+                                        radius: 10
+                                        border.color: Theme.border
+                                        RowLayout {
+                                            anchors.fill: parent
+                                            anchors.margins: 20
+                                            spacing: 20
+                                            ColumnLayout {
+                                                Layout.fillWidth: true
+                                                Label { text: "Storefront Accounts"; font.bold: true; font.pixelSize: 18; color: Theme.text }
+                                                Label { text: "Link Epic Games, GOG, and Amazon Games accounts via Legendary, gogdl, and Nile."; color: Theme.secondaryText; font.pixelSize: 12; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                                            }
+                                            TheophanyButton {
+                                                text: root.storefrontAccountsLoading ? "Checking..." : "Refresh"
+                                                enabled: !root.storefrontAccountsLoading
+                                                Layout.preferredHeight: 34
+                                                onClicked: {
+                                                    root.storefrontAccountsLoading = true
+                                                    storeBridge.check_storefront_accounts()
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // Epic Games Card
+                                    Rectangle {
+                                        Layout.fillWidth: true
+                                        height: 76
+                                        color: Theme.secondaryBackground
+                                        radius: 10
+                                        border.color: Theme.border
+                                        RowLayout {
+                                            anchors.fill: parent
+                                            anchors.margins: 16
+                                            spacing: 14
+                                            Image {
+                                                source: "file://" + appInfo.getAssetsDir() + "/systems/epic.png"
+                                                Layout.preferredWidth: 36
+                                                Layout.preferredHeight: 36
+                                                fillMode: Image.PreserveAspectFit
+                                            }
+                                            ColumnLayout {
+                                                Layout.fillWidth: true
+                                                spacing: 3
+                                                RowLayout {
+                                                    spacing: 8
+                                                    Label { text: "Epic Games (Legendary)"; font.bold: true; font.pixelSize: 14; color: Theme.text }
+                                                    Rectangle {
+                                                        radius: 8
+                                                        color: root.epicAccountStatus.logged_in ? "#224caf50" : "#22ff5555"
+                                                        border.color: root.epicAccountStatus.logged_in ? "#4caf50" : "#ff5555"
+                                                        border.width: 1
+                                                        Layout.preferredWidth: epicBadge.implicitWidth + 12
+                                                        Layout.preferredHeight: 20
+                                                        Text {
+                                                            id: epicBadge
+                                                            anchors.centerIn: parent
+                                                            text: root.storefrontAccountsLoading ? "Checking..." : (root.epicAccountStatus.logged_in ? "Connected" : "Not Connected")
+                                                            color: root.epicAccountStatus.logged_in ? "#4caf50" : "#ff5555"
+                                                            font.pixelSize: 10
+                                                            font.bold: true
+                                                        }
+                                                    }
+                                                }
+                                                Label {
+                                                    text: {
+                                                        if (root.epicAccountStatus.logged_in) {
+                                                            var info = root.epicAccountStatus.username ? ("Logged in as " + root.epicAccountStatus.username) : "Logged in"
+                                                            if (root.epicAccountStatus.account_id) info += " (" + root.epicAccountStatus.account_id + ")"
+                                                            return info
+                                                        }
+                                                        return root.epicAccountStatus.binary_found ? "Sign in to sync and install your Epic Games library." : "Legendary binary not found (configure or download in System tab)."
+                                                    }
+                                                    color: Theme.secondaryText
+                                                    font.pixelSize: 11
+                                                    elide: Text.ElideRight
+                                                    Layout.fillWidth: true
+                                                }
+                                            }
+                                            TheophanyButton {
+                                                text: root.epicAccountStatus.logged_in ? "Import Games" : "Connect Account"
+                                                primary: !root.epicAccountStatus.logged_in
+                                                visible: root.epicAccountStatus.binary_found
+                                                Layout.preferredHeight: 34
+                                                onClicked: {
+                                                    root.close()
+                                                    root.openEpicRequested()
+                                                }
+                                            }
+                                            TheophanyButton {
+                                                text: "Download in System →"
+                                                visible: !root.storefrontAccountsLoading && !root.epicAccountStatus.binary_found
+                                                Layout.preferredHeight: 34
+                                                onClicked: root.openTab("System")
+                                            }
+                                            TheophanyButton {
+                                                text: "Log Out"
+                                                visible: root.epicAccountStatus.logged_in
+                                                Layout.preferredHeight: 34
+                                                onClicked: storeBridge.logout_legendary()
+                                            }
+                                        }
+                                    }
+
+                                    // GOG Card
+                                    Rectangle {
+                                        Layout.fillWidth: true
+                                        height: 76
+                                        color: Theme.secondaryBackground
+                                        radius: 10
+                                        border.color: Theme.border
+                                        RowLayout {
+                                            anchors.fill: parent
+                                            anchors.margins: 16
+                                            spacing: 14
+                                            Image {
+                                                source: "file://" + appInfo.getAssetsDir() + "/systems/gog.png"
+                                                Layout.preferredWidth: 36
+                                                Layout.preferredHeight: 36
+                                                fillMode: Image.PreserveAspectFit
+                                            }
+                                            ColumnLayout {
+                                                Layout.fillWidth: true
+                                                spacing: 3
+                                                RowLayout {
+                                                    spacing: 8
+                                                    Label { text: "GOG (gogdl)"; font.bold: true; font.pixelSize: 14; color: Theme.text }
+                                                    Rectangle {
+                                                        radius: 8
+                                                        color: root.gogAccountStatus.logged_in ? "#224caf50" : "#22ff5555"
+                                                        border.color: root.gogAccountStatus.logged_in ? "#4caf50" : "#ff5555"
+                                                        border.width: 1
+                                                        Layout.preferredWidth: gogBadge.implicitWidth + 12
+                                                        Layout.preferredHeight: 20
+                                                        Text {
+                                                            id: gogBadge
+                                                            anchors.centerIn: parent
+                                                            text: root.storefrontAccountsLoading ? "Checking..." : (root.gogAccountStatus.logged_in ? "Connected" : "Not Connected")
+                                                            color: root.gogAccountStatus.logged_in ? "#4caf50" : "#ff5555"
+                                                            font.pixelSize: 10
+                                                            font.bold: true
+                                                        }
+                                                    }
+                                                }
+                                                Label {
+                                                    text: {
+                                                        if (root.gogAccountStatus.logged_in) {
+                                                            var info = root.gogAccountStatus.username ? ("Logged in as " + root.gogAccountStatus.username) : "Logged in"
+                                                            if (root.gogAccountStatus.account_id) info += " (ID: " + root.gogAccountStatus.account_id + ")"
+                                                            return info
+                                                        }
+                                                        return root.gogAccountStatus.binary_found ? "Sign in to sync and install your GOG library." : "gogdl binary not found (configure or download in System tab)."
+                                                    }
+                                                    color: Theme.secondaryText
+                                                    font.pixelSize: 11
+                                                    elide: Text.ElideRight
+                                                    Layout.fillWidth: true
+                                                }
+                                            }
+                                            TheophanyButton {
+                                                text: root.gogAccountStatus.logged_in ? "Import Games" : "Connect Account"
+                                                primary: !root.gogAccountStatus.logged_in
+                                                visible: root.gogAccountStatus.binary_found
+                                                Layout.preferredHeight: 34
+                                                onClicked: {
+                                                    root.close()
+                                                    root.openGogRequested()
+                                                }
+                                            }
+                                            TheophanyButton {
+                                                text: "Download in System →"
+                                                visible: !root.storefrontAccountsLoading && !root.gogAccountStatus.binary_found
+                                                Layout.preferredHeight: 34
+                                                onClicked: root.openTab("System")
+                                            }
+                                            TheophanyButton {
+                                                text: "Log Out"
+                                                visible: root.gogAccountStatus.logged_in
+                                                Layout.preferredHeight: 34
+                                                onClicked: storeBridge.logout_gog()
+                                            }
+                                        }
+                                    }
+
+                                    // Amazon Games Card
+                                    Rectangle {
+                                        Layout.fillWidth: true
+                                        height: 76
+                                        color: Theme.secondaryBackground
+                                        radius: 10
+                                        border.color: Theme.border
+                                        RowLayout {
+                                            anchors.fill: parent
+                                            anchors.margins: 16
+                                            spacing: 14
+                                            Image {
+                                                source: "file://" + appInfo.getAssetsDir() + "/systems/amazon.png"
+                                                Layout.preferredWidth: 36
+                                                Layout.preferredHeight: 36
+                                                fillMode: Image.PreserveAspectFit
+                                            }
+                                            ColumnLayout {
+                                                Layout.fillWidth: true
+                                                spacing: 3
+                                                RowLayout {
+                                                    spacing: 8
+                                                    Label { text: "Amazon Games (Nile)"; font.bold: true; font.pixelSize: 14; color: Theme.text }
+                                                    Rectangle {
+                                                        radius: 8
+                                                        color: root.amazonAccountStatus.logged_in ? "#224caf50" : "#22ff5555"
+                                                        border.color: root.amazonAccountStatus.logged_in ? "#4caf50" : "#ff5555"
+                                                        border.width: 1
+                                                        Layout.preferredWidth: amazonBadge.implicitWidth + 12
+                                                        Layout.preferredHeight: 20
+                                                        Text {
+                                                            id: amazonBadge
+                                                            anchors.centerIn: parent
+                                                            text: root.storefrontAccountsLoading ? "Checking..." : (root.amazonAccountStatus.logged_in ? "Connected" : "Not Connected")
+                                                            color: root.amazonAccountStatus.logged_in ? "#4caf50" : "#ff5555"
+                                                            font.pixelSize: 10
+                                                            font.bold: true
+                                                        }
+                                                    }
+                                                }
+                                                Label {
+                                                    text: {
+                                                        if (root.amazonAccountStatus.logged_in) {
+                                                            return root.amazonAccountStatus.username ? ("Logged in as " + root.amazonAccountStatus.username) : "Logged in"
+                                                        }
+                                                        return root.amazonAccountStatus.binary_found ? "Sign in to sync and install your Amazon Games library." : "Nile binary not found (configure in System tab)."
+                                                    }
+                                                    color: Theme.secondaryText
+                                                    font.pixelSize: 11
+                                                    elide: Text.ElideRight
+                                                    Layout.fillWidth: true
+                                                }
+                                            }
+                                            TheophanyButton {
+                                                text: root.amazonAccountStatus.logged_in ? "Import Games" : "Connect Account"
+                                                primary: !root.amazonAccountStatus.logged_in
+                                                visible: root.amazonAccountStatus.binary_found
+                                                Layout.preferredHeight: 34
+                                                onClicked: {
+                                                    root.close()
+                                                    root.openAmazonRequested()
+                                                }
+                                            }
+                                            TheophanyButton {
+                                                text: "Download in System →"
+                                                visible: !root.storefrontAccountsLoading && !root.amazonAccountStatus.binary_found
+                                                Layout.preferredHeight: 34
+                                                onClicked: root.openTab("System")
+                                            }
+                                            TheophanyButton {
+                                                text: "Log Out"
+                                                visible: root.amazonAccountStatus.logged_in
+                                                Layout.preferredHeight: 34
+                                                onClicked: storeBridge.logout_nile()
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Rectangle { height: 1; Layout.fillWidth: true; color: Theme.border; opacity: 0.3; visible: false }
+
+                                // AI CAPABILITIES SECTION (Hidden for now while AI metadata sources are paused)
                                 ColumnLayout {
                                     id: aiContent
+                                    visible: false
                                     Layout.fillWidth: true
                                     spacing: 30
 
@@ -1395,9 +1705,14 @@ Dialog {
 
                                       Item { Layout.preferredHeight: 15 }
 
+                                      Label { text: "Amazon Games (nile)"; color: Theme.secondaryText; font.bold: true; font.pixelSize: 13 }
                                       RowLayout {
                                           spacing: 15
-                                          TheophanySwitch { id: customNileSwitch; checked: root.currentUseCustomNile }
+                                          TheophanySwitch {
+                                              id: customNileSwitch
+                                              checked: root.currentUseCustomNile
+                                              onToggled: root.checkNile()
+                                          }
                                           Label { text: "Use custom Nile binary (Amazon Games)"; color: Theme.text }
                                       }
                                       RowLayout {
@@ -1411,6 +1726,33 @@ Dialog {
                                               Layout.fillWidth: true
                                               text: root.currentCustomNilePath
                                               placeholderText: "/usr/bin/nile"
+                                              onTextChanged: root.checkNile()
+                                          }
+                                          TheophanyButton {
+                                              text: "Check"
+                                              Layout.preferredHeight: 36
+                                              onClicked: root.checkNile()
+                                          }
+                                      }
+                                      RowLayout {
+                                          spacing: 10
+                                          Layout.leftMargin: 55
+                                          Label {
+                                              text: "Status: " + root.nileStatus
+                                              color: root.nileFound ? Theme.accent : "#ff5555"
+                                              font.bold: true
+                                              font.pixelSize: 12
+                                              Layout.fillWidth: true
+                                          }
+                                          TheophanyButton {
+                                              text: "Download Latest"
+                                              visible: !customNileSwitch.checked
+                                              Layout.preferredHeight: 32
+                                              onClicked: {
+                                                  root.nileStatus = "Downloading..."
+                                                  appInfoPollTimer.start()
+                                                  appInfo.downloadNile()
+                                              }
                                           }
                                       }
 
@@ -1958,6 +2300,30 @@ Dialog {
     }
 
     ListModel { id: protonVersionsModel }
+
+    Connections {
+        target: storeBridge
+        enabled: root.visible
+        function onStorefrontAccountsChecked(json) {
+            root.storefrontAccountsLoading = false
+            try {
+                var data = JSON.parse(json)
+                if (data.epic) root.epicAccountStatus = data.epic
+                if (data.gog) root.gogAccountStatus = data.gog
+                if (data.amazon) root.amazonAccountStatus = data.amazon
+            } catch (e) {}
+        }
+        function onLegendaryLogoutFinished(success, msg) { storeBridge.check_storefront_accounts() }
+        function onGogLogoutFinished(success, msg) { storeBridge.check_storefront_accounts() }
+        function onNileLogoutFinished(success, msg) { storeBridge.check_storefront_accounts() }
+    }
+
+    Timer {
+        interval: 100
+        running: root.visible
+        repeat: true
+        onTriggered: storeBridge.poll()
+    }
 
     function refreshProtonVersions() {
         protonVersionsModel.clear()

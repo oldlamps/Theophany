@@ -69,6 +69,7 @@ pub struct StoreBridge {
     nileAuthFinished: qt_signal!(success: bool, message: QString),
     nileLogoutFinished: qt_signal!(success: bool, message: QString),
     nileAppInfoReceived: qt_signal!(json: QString),
+    storefrontAccountsChecked: qt_signal!(json: QString),
 
     // Methods
     search_store: qt_method!(fn(&self, query: String)),
@@ -124,6 +125,7 @@ pub struct StoreBridge {
     import_nile_game: qt_method!(fn(&self, app_name: String, path: String)),
     uninstall_nile_game: qt_method!(fn(&self, app_name: String, delete_prefix: bool)),
     get_nile_app_info: qt_method!(fn(&self, app_name: String)),
+    check_storefront_accounts: qt_method!(fn(&self)),
 
     // Internal
     tx: RefCell<Option<mpsc::Sender<StoreMsg>>>,
@@ -167,6 +169,7 @@ enum StoreMsg {
     NileAuthFinished(bool, String),
     NileLogoutFinished(bool, String),
     NileAppInfoReceived(String),
+    StorefrontAccountsChecked(String),
 }
 
 #[allow(non_snake_case)]
@@ -239,6 +242,7 @@ impl StoreBridge {
                     StoreMsg::NileAuthFinished(s, m) => self.nileAuthFinished(s, m.into()),
                     StoreMsg::NileLogoutFinished(s, m) => self.nileLogoutFinished(s, m.into()),
                     StoreMsg::NileAppInfoReceived(j) => self.nileAppInfoReceived(j.into()),
+                    StoreMsg::StorefrontAccountsChecked(j) => self.storefrontAccountsChecked(j.into()),
                 }
             }
         }
@@ -2177,6 +2181,108 @@ impl StoreBridge {
                     let _ = tx.send(StoreMsg::NileAuthFinished(false, e.to_string()));
                 }
             }
+        });
+    }
+
+    fn check_storefront_accounts(&self) {
+        self.ensure_channels();
+        let tx = self.tx.borrow().as_ref().unwrap().clone();
+        std::thread::spawn(move || {
+            // 1. Epic (Legendary) — read local user.json directly (instant, no CLI/network call)
+            let epic_bin_found = crate::core::legendary::LegendaryWrapper::find_binary().is_some();
+            let mut epic_logged_in = false;
+            let mut epic_user = String::new();
+            let mut epic_id = String::new();
+            let epic_user_json = crate::core::paths::get_config_dir().join("legendary").join("user.json");
+            if let Ok(content) = std::fs::read_to_string(&epic_user_json) {
+                if let Ok(data) = serde_json::from_str::<serde_json::Value>(&content) {
+                    epic_user = data["displayName"].as_str().unwrap_or("").to_string();
+                    epic_id = data["account_id"].as_str().unwrap_or("").to_string();
+                    if !epic_id.is_empty() || data["access_token"].as_str().is_some_and(|s| !s.is_empty()) {
+                        epic_logged_in = true;
+                    }
+                }
+            }
+
+            // 2. GOG (gogdl) — read local gog_auth.json directly (instant, no network call)
+            let gog_bin_found = crate::core::gog::GogDownloader::find_binary().is_some();
+            let gog_logged_in = crate::core::gog::GogDownloader::is_authenticated();
+            let gog_user = String::new();
+            let mut gog_id = String::new();
+            if gog_logged_in {
+                if let Ok((_, _, fallback_uid)) = crate::core::gog::GogDownloader::get_comet_credentials() {
+                    gog_id = fallback_uid;
+                }
+            }
+
+            // 3. Amazon (Nile) — read local nile/user.json first, fallback to `nile auth --status`
+            let nile_bin = crate::core::nile::NileWrapper::find_binary();
+            let nile_bin_found = nile_bin.is_some();
+            let mut nile_logged_in = false;
+            let mut nile_user = String::new();
+            let nile_user_json = crate::core::paths::get_config_dir().join("nile").join("user.json");
+            if let Ok(content) = std::fs::read_to_string(&nile_user_json) {
+                if let Ok(data) = serde_json::from_str::<serde_json::Value>(&content) {
+                    let has_token = data.pointer("/tokens/bearer/access_token")
+                        .and_then(|v| v.as_str())
+                        .is_some_and(|s| !s.is_empty());
+                    if has_token {
+                        nile_logged_in = true;
+                        nile_user = data.pointer("/extensions/customer_info/name")
+                            .or_else(|| data.pointer("/extensions/customer_info/given_name"))
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_string();
+                    }
+                }
+            }
+            if !nile_logged_in {
+                if let Some(bin) = nile_bin {
+                    let nile_config = crate::core::paths::get_config_dir().join("nile");
+                    if let Ok(out) = std::process::Command::new(bin)
+                        .arg("auth")
+                        .arg("--status")
+                        .env("NILE_CONFIG_PATH", nile_config.to_string_lossy().to_string())
+                        .output()
+                    {
+                        if out.status.success() {
+                            let stdout = String::from_utf8_lossy(&out.stdout);
+                            if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&stdout) {
+                                nile_logged_in = parsed.get("LoggedIn").and_then(|v| v.as_bool()).unwrap_or(false);
+                                if nile_logged_in {
+                                    nile_user = parsed
+                                        .get("Username")
+                                        .and_then(|v| v.as_str())
+                                        .unwrap_or("")
+                                        .to_string();
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            let payload = serde_json::json!({
+                "epic": {
+                    "binary_found": epic_bin_found,
+                    "logged_in": epic_logged_in,
+                    "username": epic_user,
+                    "account_id": epic_id,
+                },
+                "gog": {
+                    "binary_found": gog_bin_found,
+                    "logged_in": gog_logged_in,
+                    "username": gog_user,
+                    "account_id": gog_id,
+                },
+                "amazon": {
+                    "binary_found": nile_bin_found,
+                    "logged_in": nile_logged_in,
+                    "username": nile_user,
+                }
+            });
+
+            let _ = tx.send(StoreMsg::StorefrontAccountsChecked(payload.to_string()));
         });
     }
 
