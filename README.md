@@ -36,6 +36,8 @@
   <p align="center">
   <img width="800" height="429" alt="Epic Games Store" src="https://www.theophany.gg/screenshots/epicinstall.png" /></p>
   
+  - <img src="assets/systems/gog.png" height="20"> **GOG (gogdl & Comet)**: Library and wishlist sync, game installation, cloud saves, automatic redistributable setup, and Comet integration for achievements and playtime.
+  - <img src="assets/systems/amazon.png" height="20"> **Amazon Games (Nile)**: Library sync, game installation, and Wine prefix management.
   - <img src="assets/systems/heroic.png" height="20"> **Heroic** & <img src="assets/systems/lutris.png" height="20"> **Lutris**: Sync installed games and playtime data.
 - <img src="assets/systems/exodos.png" height="20"> [**eXoDOS Linux**](https://www.retro-exo.com/linux.html): Direct integration for importing and launching eXoDOS collections with Linux patches.
 - <img src="assets/systems/flatpak.png" height="20"> **Flatpak Integration**: Manage and install Flatpak applications within the interface.
@@ -45,8 +47,9 @@
 
 ### Running & Compatibility
 - <img src="assets/systems/windows.png" height="20"> **UMU Core**: Proton and Wine management based on the Universal Management Utility.
+- **Proton Runner Manager**: Download, update, and manage `GE-Proton-latest` and `Proton-CachyOS-latest` runners in `compatibilitytools.d`.
 - **Game Profiles**: Per-game configuration for Proton versions, prefixes, wrappers, and environment variables.
-- **Gamescope Support**: Integrated configuration for Gamescope sessions.
+- **Gamescope & GameMode Support**: Integrated configuration for Gamescope sessions and `gamemoderun`.
 
 ### <img src="assets/RA.png" height="20"> RetroAchievements Integration
 - **Dashboard**: View account rank, total points, and gaming history.
@@ -54,7 +57,6 @@
 - **Metadata Sync**: Automatic fetching of achievement-related icons and box art.
 
 ### Planned Features
-- **GOG Integration**: Support for cloud library import and launching directly from GOG. Comet integration for achievement, and overlay.
 - **Advanced Playlists**: Dynamic grouping based on automated filters.
 - **Feature Requests**: Community feedback and requests are encouraged.
 
