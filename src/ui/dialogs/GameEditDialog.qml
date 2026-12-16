@@ -1050,6 +1050,7 @@ Dialog {
                                                             fillMode: Image.PreserveAspectFit
                                                             asynchronous: true
                                                             cache: false
+                                                            sourceSize: Qt.size(264, 224)
                                                         }
 
                                                         MouseArea {

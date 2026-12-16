@@ -1194,9 +1194,12 @@ ApplicationWindow {
                 source: ""
                 fillMode: Image.PreserveAspectCrop
                 asynchronous: true
+                cache: false
+                sourceSize: Qt.size(1920, 1080)
                 opacity: 0
                 Behavior on opacity { NumberAnimation { duration: 600 } }
                 visible: opacity > 0
+                onOpacityChanged: if (opacity === 0 && source != "") source = ""
             }
 
             Image {
@@ -1205,9 +1208,12 @@ ApplicationWindow {
                 source: ""
                 fillMode: Image.PreserveAspectCrop
                 asynchronous: true
+                cache: false
+                sourceSize: Qt.size(1920, 1080)
                 opacity: 0
                 Behavior on opacity { NumberAnimation { duration: 600 } }
                 visible: opacity > 0
+                onOpacityChanged: if (opacity === 0 && source != "") source = ""
             }
         }
         
@@ -2150,7 +2156,7 @@ ApplicationWindow {
                         }
                         
                         // Performance optimizations for large lists (4500+ items)
-                        cacheBuffer: 500 // Increase cache buffer to pre-render more items off-screen
+                        cacheBuffer: 200
                         reuseItems: true // Reuse delegate items instead of creating/destroying
                         displayMarginBeginning: 100 // Reduce overdraw at the beginning
                         displayMarginEnd: 100 // Reduce overdraw at the end
@@ -2314,8 +2320,8 @@ ApplicationWindow {
                                         cache: true
                                         asynchronous: true
                                         opacity: (typeof gameIsInstalled !== "undefined" && !gameIsInstalled) ? 0.4 : 1.0
-                                        // Robust sourceSize: only set if dimensions are valid to avoid startup race crashes
-                                        sourceSize: (poster.width > 0 && poster.height > 0) ? Qt.size(poster.width, poster.height) : undefined
+                                        // Fixed cap avoids re-decoding textures on every zoom step while bounding VRAM
+                                        sourceSize: Qt.size(300, 450)
                                     }
 
                                     // Cloud Icon for uninstalled games
@@ -2356,7 +2362,7 @@ ApplicationWindow {
                                             font.pixelSize: 12
                                         }
                                         
-                                        layer.enabled: true
+                                        layer.enabled: (typeof gameIsRunning !== "undefined") && gameIsRunning
                                         layer.effect: Glow {
                                             color: Theme.accent
                                             radius: 4
@@ -2410,15 +2416,8 @@ ApplicationWindow {
                                                 Layout.preferredHeight: 20 * window.gridScale
                                                 visible: !isEmojiFallback && source != ""
                                                 fillMode: Image.PreserveAspectFit
-
-                                                layer.enabled: true
-                                                layer.effect: DropShadow {
-                                                    color: "black"
-                                                    radius: 4
-                                                    samples: 9
-                                                    horizontalOffset: 0
-                                                    verticalOffset: 1
-                                                }
+                                                asynchronous: true
+                                                sourceSize: Qt.size(32, 32)
                                             }
 
                                             Text {
@@ -2433,19 +2432,12 @@ ApplicationWindow {
                                                 color: "white"
                                                 font.pixelSize: Math.max(12, 14 * window.gridScale)
                                                 font.bold: true
+                                                style: Text.Outline
+                                                styleColor: Qt.rgba(0, 0, 0, 0.75)
                                                 elide: Text.ElideRight
                                                 wrapMode: Text.Wrap
                                                 Layout.fillWidth: true
                                                 Layout.alignment: Qt.AlignVCenter
-
-                                                layer.enabled: true
-                                                layer.effect: DropShadow {
-                                                    color: "black"
-                                                    radius: 4
-                                                    samples: 9
-                                                    horizontalOffset: 0
-                                                    verticalOffset: 1
-                                                }
                                             }
                                         }
                                     }
@@ -2477,6 +2469,8 @@ ApplicationWindow {
                                             height: 16 * window.gridScale
                                             visible: !isEmojiFallback && source != ""
                                             fillMode: Image.PreserveAspectFit
+                                            asynchronous: true
+                                            sourceSize: Qt.size(24, 24)
                                         }
 
                                         Text {

@@ -366,7 +366,7 @@ FocusScope {
                            String(d.getDate()).padStart(2, '0')
                 }
                 
-                cacheBuffer: 500
+                cacheBuffer: 200
                 reuseItems: true
                 displayMarginBeginning: 100
                 displayMarginEnd: 100

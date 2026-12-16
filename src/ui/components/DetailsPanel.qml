@@ -646,6 +646,7 @@ Rectangle {
             if (success) {
                 try {
                     var data = JSON.parse(json)
+                    var isUserPrivate = !!data.user_private
                     root._steamAchievementsUnlocked = data.unlocked_count || 0
                     root._steamAchievementsCount = data.total_count || 0
                     
@@ -656,7 +657,7 @@ Rectangle {
                         var list = data.achievements
                         for (var i = 0; i < list.length; i++) {
                             var ach = list[i]
-                            var iconUrl = ach.unlocked ? (ach.icon || "") : (ach.icongray || "")
+                            var iconUrl = (ach.unlocked || isUserPrivate) ? (ach.icon || ach.icongray || "") : (ach.icongray || "")
                             
                             achievementModel.append({
                                 id: String(ach.name || ""),
@@ -678,10 +679,14 @@ Rectangle {
                     root._steamRecentBadges = newBadges.slice(Math.max(newBadges.length - 8, 0)).reverse()
                     
                     // Persist to DB
-                    var badgeUrls = root._steamRecentBadges.map(b => b.iconUrl)
-                    gameModel.updateGameAchievements(root.gameId, root._steamAchievementsCount, root._steamAchievementsUnlocked, JSON.stringify(badgeUrls))
+                    if (!isUserPrivate) {
+                        var badgeUrls = root._steamRecentBadges.map(b => b.iconUrl)
+                        gameModel.updateGameAchievements(root.gameId, root._steamAchievementsCount, root._steamAchievementsUnlocked, JSON.stringify(badgeUrls))
+                    }
                     
-                    raOverlay.infoText = "Steam Progress"
+                    raOverlay.infoText = isUserPrivate
+                        ? (data.notice || "Global Achievements (Set Steam profile & game details to Public for personal progress)")
+                        : "Steam Progress"
                     raOverlay.unlockedCount = root._steamAchievementsUnlocked
                     raOverlay.totalCount = root._steamAchievementsCount
                     if (!root._silentRefresh) raOverlay.visible = true
@@ -803,7 +808,9 @@ Rectangle {
                 source: root.bannerSource
                 visible: source !== ""
                 opacity: 0.3
+                asynchronous: true
                 cache: false
+                sourceSize: Qt.size(800, 450)
             }
             
             // Top Image (Foreground - Cycling)
@@ -839,7 +846,10 @@ Rectangle {
                         opacity: 1
                         Behavior on opacity { NumberAnimation { duration: 600 } }
                         visible: opacity > 0
+                        asynchronous: true
                         cache: false
+                        sourceSize: Qt.size(960, 540)
+                        onOpacityChanged: if (opacity === 0 && source != "") source = ""
                     }
 
                     Image {
@@ -849,7 +859,10 @@ Rectangle {
                         opacity: 0
                         Behavior on opacity { NumberAnimation { duration: 600 } }
                         visible: opacity > 0
+                        asynchronous: true
                         cache: false
+                        sourceSize: Qt.size(960, 540)
+                        onOpacityChanged: if (opacity === 0 && source != "") source = ""
                     }
 
                     MouseArea {
@@ -1243,7 +1256,9 @@ Rectangle {
                 source: root.bannerSource !== "" ? root.bannerSource : root.boxArtSource
                 opacity: 0.25
                 visible: source !== ""
+                asynchronous: true
                 cache: false
+                sourceSize: Qt.size(256, 256)
                 layer.enabled: true
                 layer.effect: FastBlur {
                     radius: 32
@@ -1291,7 +1306,9 @@ Rectangle {
                     }
                     fillMode: Image.PreserveAspectFit
                     visible: !parent.isEmojiFallback && parent.effectiveIcon !== ""
+                    asynchronous: true
                     cache: false
+                    sourceSize: Qt.size(32, 32)
                 }
 
                 Text {
@@ -2866,7 +2883,7 @@ Rectangle {
                         text: raOverlay.infoText
                         color: Theme.secondaryText
                         font.pixelSize: 13
-                        elide: Text.ElideRight
+                        wrapMode: Text.WordWrap
                         Layout.fillWidth: true
                     }
                     
@@ -3130,7 +3147,9 @@ Rectangle {
                 anchors.margins: 40
                 source: (root.imageList && root.imageList.length > 0 && root.currentImageIndex < root.imageList.length && root.imageList[root.currentImageIndex]) ? root.imageList[root.currentImageIndex].url : root.boxArtSource
                 fillMode: Image.PreserveAspectFit
+                asynchronous: true
                 cache: false
+                sourceSize: Qt.size(1920, 1080)
                 
                 Behavior on source {
                     PropertyAnimation { duration: 300 }

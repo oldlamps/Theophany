@@ -553,6 +553,7 @@ Dialog {
                                                 source: model.iconUrl ? model.iconUrl : ""
                                                 fillMode: Image.PreserveAspectFit
                                                 asynchronous: true
+                                                sourceSize: Qt.size(64, 64)
                                             }
                                             
                                             Text {
@@ -723,6 +724,7 @@ Dialog {
                                             source: iconUrl || ""
                                             fillMode: Image.PreserveAspectFit
                                             asynchronous: true
+                                            sourceSize: Qt.size(80, 80)
                                             visible: status === Image.Ready
                                         }
 
